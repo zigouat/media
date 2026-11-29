@@ -77,12 +77,66 @@ pub const NalHeader = packed struct {
     }
 };
 
+pub const ProfileIdc = enum(u8) {
+    baseline = 66,
+    main = 77,
+    extended = 88,
+    high = 100,
+    high10 = 110,
+    high422 = 122,
+    high444 = 144,
+    _,
+};
+
+pub const ConstraintSetFlags = packed struct(u8) {
+    constraint_set0_flag: bool,
+    constraint_set1_flag: bool,
+    constraint_set2_flag: bool,
+    constraint_set3_flag: bool,
+    constraint_set4_flag: bool,
+    constraint_set5_flag: bool,
+    reserved_zero_2bits: u2,
+
+    const zero = ConstraintSetFlags{
+        .constraint_set0_flag = false,
+        .constraint_set1_flag = false,
+        .constraint_set2_flag = false,
+        .constraint_set3_flag = false,
+        .constraint_set4_flag = false,
+        .constraint_set5_flag = false,
+        .reserved_zero_2bits = 0,
+    };
+};
+
+pub const LevelIdc = enum(u8) {
+    @"1" = 10,
+    @"1.1" = 11,
+    @"1.2" = 12,
+    @"1.3" = 13,
+    @"2" = 20,
+    @"2.1" = 21,
+    @"2.2" = 22,
+    @"3" = 30,
+    @"3.1" = 31,
+    @"3.2" = 32,
+    @"4" = 40,
+    @"4.1" = 41,
+    @"4.2" = 42,
+    @"5" = 50,
+    @"5.1" = 51,
+    @"5.2" = 52,
+    @"6" = 60,
+    @"6.1" = 61,
+    @"6.2" = 62,
+    _,
+};
+
 /// Represents the AVCDecoderConfigurationRecord structure as defined in ISO/IEC 14496-15 (Carriage of network abstraction layer (NAL)
 /// unit in the ISO base media file format).
 pub const DecoderConfigurationRecord = struct {
-    avc_profile_indication: u8,
-    profile_compatibility: u8,
-    avc_level_indication: u8,
+    avc_profile_indication: ProfileIdc,
+    profile_compatibility: ConstraintSetFlags,
+    avc_level_indication: LevelIdc,
     length_size: u8,
     ps_bytes: []const u8 = &.{},
 
@@ -101,9 +155,9 @@ pub const DecoderConfigurationRecord = struct {
         if (data.len < 7) return error.InvalidH264DCR;
 
         return DecoderConfigurationRecord{
-            .avc_profile_indication = data[1],
-            .profile_compatibility = data[2],
-            .avc_level_indication = data[3],
+            .avc_profile_indication = @fromBackingInt(data[1]),
+            .profile_compatibility = @fromBackingInt(data[2]),
+            .avc_level_indication = @fromBackingInt(data[3]),
             .length_size = (data[4] & 0x03) + 1,
             .ps_bytes = data[5..],
         };
@@ -115,9 +169,9 @@ pub const DecoderConfigurationRecord = struct {
 
     pub fn writer(self: *const DecoderConfigurationRecord, w: *std.Io.Writer) !Writer {
         try w.writeByte(1); // configurationVersion
-        try w.writeByte(self.avc_profile_indication);
-        try w.writeByte(self.profile_compatibility);
-        try w.writeByte(self.avc_level_indication);
+        try w.writeByte(@backingInt(self.avc_profile_indication));
+        try w.writeByte(@backingInt(self.profile_compatibility));
+        try w.writeByte(@backingInt(self.avc_level_indication));
         try w.writeByte(0xFC | (self.length_size - 1));
         return .{ .writer = w };
     }
@@ -187,17 +241,17 @@ pub const DecoderConfigurationRecord = struct {
         const data = [_]u8{ 1, 100, 0, 40, 0xFF, 0xE0, 0x00 };
         const config = try DecoderConfigurationRecord.parse(&data);
 
-        try std.testing.expect(config.avc_profile_indication == 100);
-        try std.testing.expect(config.avc_level_indication == 40);
+        try std.testing.expect(config.avc_profile_indication == .high);
+        try std.testing.expectEqual(.@"4", config.avc_level_indication);
         try std.testing.expect(config.length_size == 4);
-        try std.testing.expect(config.profile_compatibility == 0);
+        try std.testing.expectEqual(ConstraintSetFlags.zero, config.profile_compatibility);
     }
 
     test "write produces correct byte layout" {
         const config = DecoderConfigurationRecord{
-            .avc_profile_indication = 0x64,
-            .profile_compatibility = 0x00,
-            .avc_level_indication = 0x28,
+            .avc_profile_indication = .high,
+            .profile_compatibility = .zero,
+            .avc_level_indication = .@"4",
             .length_size = 4,
         };
         const sps_nal = [_]u8{ 0xAB, 0xCD };
@@ -221,9 +275,9 @@ pub const DecoderConfigurationRecord = struct {
 
     test "write then parse round-trip" {
         const original = DecoderConfigurationRecord{
-            .avc_profile_indication = 0x64,
-            .profile_compatibility = 0xC0,
-            .avc_level_indication = 0x28,
+            .avc_profile_indication = .high,
+            .profile_compatibility = @fromBackingInt(0xC0),
+            .avc_level_indication = .@"4",
             .length_size = 2,
         };
 
@@ -268,9 +322,9 @@ pub const DecoderConfigurationRecord = struct {
         };
 
         const dcr = try parse(&bytes);
-        try std.testing.expectEqual(77, dcr.avc_profile_indication);
-        try std.testing.expectEqual(64, dcr.profile_compatibility);
-        try std.testing.expectEqual(31, dcr.avc_level_indication);
+        try std.testing.expectEqual(.main, dcr.avc_profile_indication);
+        try std.testing.expectEqual(64, @backingInt(dcr.profile_compatibility));
+        try std.testing.expectEqual(.@"3.1", dcr.avc_level_indication);
         try std.testing.expectEqual(4, dcr.length_size);
 
         const expected_sps = [_]u8{
