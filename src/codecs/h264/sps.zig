@@ -7,12 +7,23 @@ const h264 = @import("../h264.zig");
 const Sps = @This();
 const ParameterSetReader = h264.ParameterSetReader;
 
+pub const Flags = packed struct(u8) {
+    separate_colour_plane_flag: bool = false,
+    qpprime_y_zero_transform_bypass_flag: bool = false,
+    delta_pic_order_always_zero_flag: bool = false,
+    gaps_in_frame_num_value_allowed_flag: bool = false,
+    frame_mbs_only_flag: bool = false,
+    mb_adaptive_frame_field_flag: bool = false,
+    direct_8x8_inference_flag: bool = false,
+    reserved: u1 = 0,
+};
+
 profile_idc: h264.ProfileIdc,
 constraint_set_flags: h264.ConstraintSetFlags,
 level_idc: h264.LevelIdc,
 seq_parameter_set_id: u8,
-chroma_format_idc: u2 = 1,
-separate_colour_plane_flag: bool = false,
+chroma_format_idc: h264.ChromaFormatIdc = .yuv420,
+flags: Flags = .{},
 bit_depth_luma_minus8: u8 = 0,
 bit_depth_chroma_minus8: u8 = 0,
 log2_max_frame_num_minus4: u8,
@@ -20,16 +31,11 @@ pic_order_cnt_type: u8,
 log2_max_pic_order_cnt_lsb_minus4: ?u8 = null,
 pic_order_cnt_type1: ?PicOrderCntType1 = null,
 max_num_ref_frames: u8,
-gaps_in_frame_num_value_allowed_flag: bool,
 pic_width_in_mbs_minus1: u32,
 pic_height_in_map_units_minus1: u32,
-frame_mbs_only_flag: bool,
-mb_adaptive_frame_field_flag: bool = false,
-direct_8x8_inference_flag: bool,
-frame_crop: ?Rect = null,
+frame_crop: Rect = .zero,
 
 pub const PicOrderCntType1 = struct {
-    delta_pic_order_always_zero_flag: bool,
     offset_for_non_ref_pic: i32,
     offset_for_top_to_bottom_field: i32,
     num_ref_frames_in_pic_order_cnt_cycle: u8,
@@ -37,7 +43,6 @@ pub const PicOrderCntType1 = struct {
 
     fn parse(bit_reader: *BitReader) !PicOrderCntType1 {
         var result: PicOrderCntType1 = undefined;
-        result.delta_pic_order_always_zero_flag = try bit_reader.takeBit() == 1;
         result.offset_for_non_ref_pic = try bit_reader.takeExpGolomb(i32);
         result.offset_for_top_to_bottom_field = try bit_reader.takeExpGolomb(i32);
         result.num_ref_frames_in_pic_order_cnt_cycle = try bit_reader.takeExpGolomb(u8);
@@ -55,6 +60,8 @@ pub const Rect = struct {
     right: u32,
     top: u32,
     bottom: u32,
+
+    pub const zero = Rect{ .left = 0, .right = 0, .top = 0, .bottom = 0 };
 
     fn parse(bit_reader: *BitReader) !Rect {
         return Rect{
@@ -79,24 +86,19 @@ pub fn parse(data: []const u8) !Sps {
         .log2_max_frame_num_minus4 = 0,
         .pic_order_cnt_type = 0,
         .max_num_ref_frames = 0,
-        .gaps_in_frame_num_value_allowed_flag = false,
         .pic_width_in_mbs_minus1 = 0,
         .pic_height_in_map_units_minus1 = 0,
-        .frame_mbs_only_flag = false,
-        .direct_8x8_inference_flag = false,
     };
 
     switch (@backingInt(sps.profile_idc)) {
-        100, 110, 122, 244, 44, 83, 86, 118, 128, 138 => {
-            sps.chroma_format_idc = try bit_reader.takeExpGolomb(@TypeOf(sps.chroma_format_idc));
-            if (sps.chroma_format_idc == 3) {
-                sps.separate_colour_plane_flag = try bit_reader.takeBit() == 1;
-            }
+        100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135 => {
+            sps.chroma_format_idc = @fromBackingInt(try bit_reader.takeExpGolomb(u2));
+            if (sps.chroma_format_idc == .yuv444) sps.flags.separate_colour_plane_flag = try bit_reader.takeBit() == 1;
             sps.bit_depth_luma_minus8 = try bit_reader.takeExpGolomb(@TypeOf(sps.bit_depth_luma_minus8));
             sps.bit_depth_chroma_minus8 = try bit_reader.takeExpGolomb(@TypeOf(sps.bit_depth_chroma_minus8));
-            try bit_reader.skipBit();
+            sps.flags.qpprime_y_zero_transform_bypass_flag = try bit_reader.takeBit() == 1;
             if (try bit_reader.takeBit() == 1) {
-                const entries: usize = if (sps.chroma_format_idc != 3) 8 else 12;
+                const entries: usize = if (sps.chroma_format_idc != .yuv444) 8 else 12;
                 for (0..entries) |i| {
                     if (try bit_reader.takeBit() == 0) continue;
                     try parseScalingList(&bit_reader, if (i < 6) 16 else 64);
@@ -111,19 +113,22 @@ pub fn parse(data: []const u8) !Sps {
 
     switch (sps.pic_order_cnt_type) {
         0 => sps.log2_max_pic_order_cnt_lsb_minus4 = try bit_reader.takeExpGolomb(std.meta.Child(@TypeOf(sps.log2_max_pic_order_cnt_lsb_minus4))),
-        1 => sps.pic_order_cnt_type1 = try PicOrderCntType1.parse(&bit_reader),
+        1 => {
+            sps.flags.delta_pic_order_always_zero_flag = try bit_reader.takeBit() == 1;
+            sps.pic_order_cnt_type1 = try PicOrderCntType1.parse(&bit_reader);
+        },
         else => {},
     }
 
     sps.max_num_ref_frames = try bit_reader.takeExpGolomb(@TypeOf(sps.max_num_ref_frames));
-    sps.gaps_in_frame_num_value_allowed_flag = try bit_reader.takeBit() == 1;
+    sps.flags.gaps_in_frame_num_value_allowed_flag = try bit_reader.takeBit() == 1;
     sps.pic_width_in_mbs_minus1 = try bit_reader.takeExpGolomb(@TypeOf(sps.pic_width_in_mbs_minus1));
     sps.pic_height_in_map_units_minus1 = try bit_reader.takeExpGolomb(@TypeOf(sps.pic_height_in_map_units_minus1));
-    sps.frame_mbs_only_flag = try bit_reader.takeBit() == 1;
-    if (!sps.frame_mbs_only_flag) {
-        sps.mb_adaptive_frame_field_flag = try bit_reader.takeBit() == 1;
+    sps.flags.frame_mbs_only_flag = try bit_reader.takeBit() == 1;
+    if (!sps.flags.frame_mbs_only_flag) {
+        sps.flags.mb_adaptive_frame_field_flag = try bit_reader.takeBit() == 1;
     }
-    sps.direct_8x8_inference_flag = try bit_reader.takeBit() == 1;
+    sps.flags.direct_8x8_inference_flag = try bit_reader.takeBit() == 1;
 
     if (try bit_reader.takeBit() == 1) {
         sps.frame_crop = try Rect.parse(&bit_reader);
@@ -133,37 +138,22 @@ pub fn parse(data: []const u8) !Sps {
 }
 
 pub fn getWidth(self: *const Sps) u32 {
-    const chroma_array_type = if (!self.separate_colour_plane_flag) self.chroma_format_idc else 0;
-    const sub_width_c: u8 = switch (self.chroma_format_idc) {
-        0 => 0,
-        1 => 2,
-        2 => 2,
-        3 => 1,
-    };
-    const crop_unit_x = if (chroma_array_type == 0) 1 else sub_width_c;
-    const width_offset = if (self.frame_crop) |rect| (rect.left + rect.right) * @as(u32, crop_unit_x) else 0;
-
+    const chroma_array_type: h264.ChromaFormatIdc = if (!self.flags.separate_colour_plane_flag) self.chroma_format_idc else .monochrome;
+    const sub_width_c = self.chroma_format_idc.subWidthC();
+    const crop_unit_x = if (chroma_array_type == .monochrome) 1 else sub_width_c;
+    const width_offset = (self.frame_crop.left + self.frame_crop.right) * crop_unit_x;
     return (self.pic_width_in_mbs_minus1 + 1) * 16 - width_offset;
 }
 
 pub fn getHeight(self: *const Sps) u32 {
-    const chroma_array_type = if (!self.separate_colour_plane_flag) self.chroma_format_idc else 0;
-    const sub_height_c: u8 = switch (self.chroma_format_idc) {
-        0 => 0,
-        1 => 2,
-        2 => 1,
-        3 => 1,
+    const chroma_array_type: h264.ChromaFormatIdc = if (!self.flags.separate_colour_plane_flag) self.chroma_format_idc else .monochrome;
+    const field_factor: u8 = if (self.flags.frame_mbs_only_flag) 1 else 2;
+    const crop_unit_y = switch (chroma_array_type) {
+        .monochrome => field_factor,
+        else => self.chroma_format_idc.subHeightC() * field_factor,
     };
-    const crop_unit_y: u8 = switch (chroma_array_type) {
-        0 => @as(u8, 2) - @intFromBool(self.frame_mbs_only_flag),
-        else => sub_height_c * (@as(u8, 2) - @intFromBool(self.frame_mbs_only_flag)),
-    };
-    const height_offset = if (self.frame_crop) |rect| (rect.top + rect.bottom) * @as(u32, crop_unit_y) else 0;
-
-    var height = (self.pic_height_in_map_units_minus1 + 1) * 16;
-    height *= @as(u32, 2) - @intFromBool(self.frame_mbs_only_flag);
-    height -= height_offset;
-    return height;
+    const height_offset = (self.frame_crop.top + self.frame_crop.bottom) * crop_unit_y;
+    return (self.pic_height_in_map_units_minus1 + 1) * 16 * field_factor - height_offset;
 }
 
 fn parseScalingList(bit_reader: *BitReader, size: usize) !void {
@@ -194,7 +184,7 @@ test "parse valid SPS" {
     try testing.expectEqual(.high, sps.profile_idc);
     try testing.expectEqual(.@"3.1", sps.level_idc);
     try testing.expectEqual(0, sps.seq_parameter_set_id);
-    try testing.expectEqual(1, sps.chroma_format_idc);
+    try testing.expectEqual(.yuv420, sps.chroma_format_idc);
     try testing.expectEqual(0, sps.bit_depth_luma_minus8);
     try testing.expectEqual(0, sps.bit_depth_chroma_minus8);
     try testing.expectEqual(0, sps.log2_max_frame_num_minus4);
@@ -202,13 +192,13 @@ test "parse valid SPS" {
     try testing.expectEqual(2, sps.log2_max_pic_order_cnt_lsb_minus4);
     try testing.expectEqual(null, sps.pic_order_cnt_type1);
     try testing.expectEqual(4, sps.max_num_ref_frames);
-    try testing.expectEqual(false, sps.gaps_in_frame_num_value_allowed_flag);
+    try testing.expect(!sps.flags.gaps_in_frame_num_value_allowed_flag);
     try testing.expectEqual(79, sps.pic_width_in_mbs_minus1);
     try testing.expectEqual(44, sps.pic_height_in_map_units_minus1);
-    try testing.expectEqual(true, sps.frame_mbs_only_flag);
-    try testing.expectEqual(false, sps.mb_adaptive_frame_field_flag);
-    try testing.expectEqual(true, sps.direct_8x8_inference_flag);
-    try testing.expectEqual(null, sps.frame_crop);
+    try testing.expect(sps.flags.frame_mbs_only_flag);
+    try testing.expect(!sps.flags.mb_adaptive_frame_field_flag);
+    try testing.expect(sps.flags.direct_8x8_inference_flag);
+    try testing.expect(std.meta.eql(sps.frame_crop, Rect.zero));
 
     try testing.expectEqual(1280, sps.getWidth());
     try testing.expectEqual(720, sps.getHeight());
@@ -227,7 +217,7 @@ test "parse with scaling list" {
     try testing.expectEqual(.high, sps.profile_idc);
     try testing.expectEqual(.@"5", sps.level_idc);
     try testing.expectEqual(0, sps.seq_parameter_set_id);
-    try testing.expectEqual(1, sps.chroma_format_idc);
+    try testing.expectEqual(.yuv420, sps.chroma_format_idc);
     try testing.expectEqual(6, sps.log2_max_frame_num_minus4);
     try testing.expectEqual(2, sps.pic_order_cnt_type);
 }
@@ -245,8 +235,7 @@ test "parse with frame cropping" {
     try testing.expectEqual(.@"4", sps.level_idc);
     try testing.expectEqual(0, sps.seq_parameter_set_id);
 
-    try testing.expect(sps.frame_crop != null);
-    try testing.expect(std.meta.eql(sps.frame_crop.?, .{
+    try testing.expect(std.meta.eql(sps.frame_crop, .{
         .left = 0,
         .right = 0,
         .top = 0,

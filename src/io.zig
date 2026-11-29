@@ -44,8 +44,10 @@ pub const BitReader = struct {
         return @intCast(result);
     }
 
+    pub const ExpGolombError = Reader.Error || error{Overflow};
+
     /// Reads an signed/unsigned Exp-Golomb coded integer.
-    pub fn takeExpGolomb(self: *BitReader, comptime T: type) Reader.Error!T {
+    pub fn takeExpGolomb(self: *BitReader, comptime T: type) ExpGolombError!T {
         if (self.bit_count == 0) self.fill();
         if (self.bit_count == 0) return error.EndOfStream;
 
@@ -66,13 +68,12 @@ pub const BitReader = struct {
         const code: u64 = (self.acc >> @intCast(64 - total)) - 1;
         self.consume(total);
 
-        const U = @Int(.unsigned, @typeInfo(T).int.bits);
-        const num: U = @intCast(code);
         return switch (@typeInfo(T).int.signedness) {
-            .unsigned => num,
+            .unsigned => std.math.cast(T, code) orelse error.Overflow,
             .signed => blk: {
-                const magnitude: T = @intCast((num + 1) >> 1);
-                break :blk if (num & 1 == 1) magnitude else -magnitude;
+                const magnitude: i64 = @intCast((code + 1) >> 1);
+                const value = if (code & 1 == 1) magnitude else -magnitude;
+                break :blk std.math.cast(T, value) orelse error.Overflow;
             },
         };
     }
@@ -222,6 +223,18 @@ pub const BitReader = struct {
 
         try std.testing.expectEqual(2, bit_reader.takeExpGolomb(i8));
         try std.testing.expectEqual(-2, bit_reader.takeExpGolomb(i8));
+    }
+
+    test "takeExpGolomb returns Overflow when value does not fit" {
+        // 4 → "00101", 2 → "00100", -2 → "00101"
+        // Packed: 00101 00100 00101 x = 0b00101001 0b00001010
+        const data = [_]u8{ 0b00101001, 0b00001010 };
+        var reader = Reader.fixed(&data);
+        var bit_reader = BitReader.init(&reader);
+
+        try std.testing.expectError(error.Overflow, bit_reader.takeExpGolomb(u2));
+        try std.testing.expectError(error.Overflow, bit_reader.takeExpGolomb(i2));
+        try std.testing.expectEqual(-2, bit_reader.takeExpGolomb(i2));
     }
 };
 

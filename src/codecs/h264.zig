@@ -131,6 +131,31 @@ pub const LevelIdc = enum(u8) {
     _,
 };
 
+pub const ChromaFormatIdc = enum(u2) {
+    monochrome,
+    yuv420,
+    yuv422,
+    yuv444,
+
+    pub fn subWidthC(self: ChromaFormatIdc) u8 {
+        return switch (self) {
+            .monochrome => 0,
+            .yuv420 => 2,
+            .yuv422 => 2,
+            .yuv444 => 1,
+        };
+    }
+
+    pub fn subHeightC(self: ChromaFormatIdc) u8 {
+        return switch (self) {
+            .monochrome => 0,
+            .yuv420 => 2,
+            .yuv422 => 1,
+            .yuv444 => 1,
+        };
+    }
+};
+
 /// Represents the AVCDecoderConfigurationRecord structure as defined in ISO/IEC 14496-15 (Carriage of network abstraction layer (NAL)
 /// unit in the ISO base media file format).
 pub const DecoderConfigurationRecord = struct {
