@@ -2,13 +2,14 @@
 
 const std = @import("std");
 const BitReader = @import("../../io.zig").BitReader;
-const ParameterSetReader = @import("../h264.zig").ParameterSetReader;
+const h264 = @import("../h264.zig");
 
 const Sps = @This();
+const ParameterSetReader = h264.ParameterSetReader;
 
-profile_idc: u8,
-constraint_set_flags: u8,
-level_idc: u8,
+profile_idc: h264.ProfileIdc,
+constraint_set_flags: h264.ConstraintSetFlags,
+level_idc: h264.LevelIdc,
 seq_parameter_set_id: u8,
 chroma_format_idc: u2 = 1,
 separate_colour_plane_flag: bool = false,
@@ -71,9 +72,9 @@ pub fn parse(data: []const u8) !Sps {
     var bit_reader = BitReader.init(&reader.interface);
 
     var sps: Sps = .{
-        .profile_idc = try reader.interface.takeByte(),
-        .constraint_set_flags = try reader.interface.takeByte(),
-        .level_idc = try reader.interface.takeByte(),
+        .profile_idc = @fromBackingInt(try reader.interface.takeByte()),
+        .constraint_set_flags = @fromBackingInt(try reader.interface.takeByte()),
+        .level_idc = @fromBackingInt(try reader.interface.takeByte()),
         .seq_parameter_set_id = try bit_reader.takeExpGolomb(@FieldType(Sps, "seq_parameter_set_id")),
         .log2_max_frame_num_minus4 = 0,
         .pic_order_cnt_type = 0,
@@ -85,7 +86,7 @@ pub fn parse(data: []const u8) !Sps {
         .direct_8x8_inference_flag = false,
     };
 
-    switch (sps.profile_idc) {
+    switch (@backingInt(sps.profile_idc)) {
         100, 110, 122, 244, 44, 83, 86, 118, 128, 138 => {
             sps.chroma_format_idc = try bit_reader.takeExpGolomb(@TypeOf(sps.chroma_format_idc));
             if (sps.chroma_format_idc == 3) {
@@ -190,8 +191,8 @@ test "parse valid SPS" {
 
     const sps = try Sps.parse(sps_data[1..]);
 
-    try testing.expectEqual(100, sps.profile_idc);
-    try testing.expectEqual(31, sps.level_idc);
+    try testing.expectEqual(.high, sps.profile_idc);
+    try testing.expectEqual(.@"3.1", sps.level_idc);
     try testing.expectEqual(0, sps.seq_parameter_set_id);
     try testing.expectEqual(1, sps.chroma_format_idc);
     try testing.expectEqual(0, sps.bit_depth_luma_minus8);
@@ -223,8 +224,8 @@ test "parse with scaling list" {
     };
 
     const sps = try Sps.parse(data[1..]);
-    try testing.expectEqual(100, sps.profile_idc);
-    try testing.expectEqual(50, sps.level_idc);
+    try testing.expectEqual(.high, sps.profile_idc);
+    try testing.expectEqual(.@"5", sps.level_idc);
     try testing.expectEqual(0, sps.seq_parameter_set_id);
     try testing.expectEqual(1, sps.chroma_format_idc);
     try testing.expectEqual(6, sps.log2_max_frame_num_minus4);
@@ -240,8 +241,8 @@ test "parse with frame cropping" {
     };
 
     const sps = try Sps.parse(data[1..]);
-    try testing.expectEqual(66, sps.profile_idc);
-    try testing.expectEqual(40, sps.level_idc);
+    try testing.expectEqual(.baseline, sps.profile_idc);
+    try testing.expectEqual(.@"4", sps.level_idc);
     try testing.expectEqual(0, sps.seq_parameter_set_id);
 
     try testing.expect(sps.frame_crop != null);
