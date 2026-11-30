@@ -28,21 +28,21 @@ bit_depth_luma_minus8: u8 = 0,
 bit_depth_chroma_minus8: u8 = 0,
 log2_max_frame_num_minus4: u8,
 pic_order_cnt_type: u8,
-log2_max_pic_order_cnt_lsb_minus4: ?u8 = null,
-pic_order_cnt_type1: ?PicOrderCntType1 = null,
+log2_max_pic_order_cnt_lsb_minus4: u4 = 0,
+pic_order_cnt_type1: PicOrderCntType1 = .{},
 max_num_ref_frames: u8,
 pic_width_in_mbs_minus1: u32,
 pic_height_in_map_units_minus1: u32,
 frame_crop: Rect = .zero,
 
 pub const PicOrderCntType1 = struct {
-    offset_for_non_ref_pic: i32,
-    offset_for_top_to_bottom_field: i32,
-    num_ref_frames_in_pic_order_cnt_cycle: u8,
+    offset_for_non_ref_pic: i32 = 0,
+    offset_for_top_to_bottom_field: i32 = 0,
+    num_ref_frames_in_pic_order_cnt_cycle: u8 = 0,
     // offset_for_ref_frame: []i32,
 
     fn parse(bit_reader: *BitReader) !PicOrderCntType1 {
-        var result: PicOrderCntType1 = undefined;
+        var result: PicOrderCntType1 = .{};
         result.offset_for_non_ref_pic = try bit_reader.takeExpGolomb(i32);
         result.offset_for_top_to_bottom_field = try bit_reader.takeExpGolomb(i32);
         result.num_ref_frames_in_pic_order_cnt_cycle = try bit_reader.takeExpGolomb(u8);
@@ -112,7 +112,11 @@ pub fn parse(data: []const u8) !Sps {
     sps.pic_order_cnt_type = try bit_reader.takeExpGolomb(@TypeOf(sps.pic_order_cnt_type));
 
     switch (sps.pic_order_cnt_type) {
-        0 => sps.log2_max_pic_order_cnt_lsb_minus4 = try bit_reader.takeExpGolomb(std.meta.Child(@TypeOf(sps.log2_max_pic_order_cnt_lsb_minus4))),
+        0 => {
+            const value = try bit_reader.takeExpGolomb(u32);
+            if (value > 12) return error.InvalidSps;
+            sps.log2_max_pic_order_cnt_lsb_minus4 = @intCast(value);
+        },
         1 => {
             sps.flags.delta_pic_order_always_zero_flag = try bit_reader.takeBit() == 1;
             sps.pic_order_cnt_type1 = try PicOrderCntType1.parse(&bit_reader);
@@ -190,7 +194,7 @@ test "parse valid SPS" {
     try testing.expectEqual(0, sps.log2_max_frame_num_minus4);
     try testing.expectEqual(0, sps.pic_order_cnt_type);
     try testing.expectEqual(2, sps.log2_max_pic_order_cnt_lsb_minus4);
-    try testing.expectEqual(null, sps.pic_order_cnt_type1);
+    try testing.expectEqual(PicOrderCntType1{}, sps.pic_order_cnt_type1);
     try testing.expectEqual(4, sps.max_num_ref_frames);
     try testing.expect(!sps.flags.gaps_in_frame_num_value_allowed_flag);
     try testing.expectEqual(79, sps.pic_width_in_mbs_minus1);
@@ -220,6 +224,18 @@ test "parse with scaling list" {
     try testing.expectEqual(.yuv420, sps.chroma_format_idc);
     try testing.expectEqual(6, sps.log2_max_frame_num_minus4);
     try testing.expectEqual(2, sps.pic_order_cnt_type);
+}
+
+test "log2_max_pic_order_cnt_lsb_minus4 range" {
+    // baseline, level 3.0, sps_id=0, log2_max_frame_num_minus4=0, pic_order_cnt_type=0,
+    // log2_max_pic_order_cnt_lsb_minus4=12, then minimal remaining fields.
+    const max_valid = [_]u8{ 0x42, 0x00, 0x1E, 0b11100011, 0b01101111, 0x00 };
+    const sps = try Sps.parse(&max_valid);
+    try testing.expectEqual(12, sps.log2_max_pic_order_cnt_lsb_minus4);
+
+    // Same prefix with log2_max_pic_order_cnt_lsb_minus4=13.
+    const out_of_range = [_]u8{ 0x42, 0x00, 0x1E, 0b11100011, 0b10000000 };
+    try testing.expectError(error.InvalidSps, Sps.parse(&out_of_range));
 }
 
 test "parse with frame cropping" {
