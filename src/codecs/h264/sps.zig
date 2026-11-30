@@ -71,6 +71,57 @@ pub const ScalingLists = struct {
         .scaling_list_present_mask = 0,
         .use_default_scaling_matrix_mask = 0,
     };
+
+    // Table 7-2, "Default scaling list" column; also the fall-back rule A source.
+    pub const default = ScalingLists{
+        .scaling_list_4x4 = .{ default_4x4_intra, default_4x4_intra, default_4x4_intra, default_4x4_inter, default_4x4_inter, default_4x4_inter },
+        .scaling_list_8x8 = .{ default_8x8_intra, default_8x8_inter, default_8x8_intra, default_8x8_inter, default_8x8_intra, default_8x8_inter },
+        .scaling_list_present_mask = 0,
+        .use_default_scaling_matrix_mask = 0,
+    };
+
+    // Lists 0, 3, 6 and 7 fall back to `fall_back` when absent: `default` for rule A, the SPS lists for rule B.
+    pub fn parse(scaling_lists: *ScalingLists, reader: *BitReader, count: usize, fall_back: *const ScalingLists) !void {
+        for (0..count) |i| {
+            if (try reader.takeBit() == 0) {
+                switch (i) {
+                    0, 3 => |j| scaling_lists.scaling_list_4x4[j] = fall_back.scaling_list_4x4[j],
+                    1, 2, 4, 5 => |j| scaling_lists.scaling_list_4x4[j] = scaling_lists.scaling_list_4x4[j - 1],
+                    6, 7 => |j| scaling_lists.scaling_list_8x8[j - 6] = fall_back.scaling_list_8x8[j - 6],
+                    else => |j| scaling_lists.scaling_list_8x8[j - 6] = scaling_lists.scaling_list_8x8[j - 8],
+                }
+                continue;
+            }
+
+            const scaling_list: []u8 = if (i < 6) &scaling_lists.scaling_list_4x4[i] else &scaling_lists.scaling_list_8x8[i - 6];
+            if (try parseScalingList(scaling_list, reader)) {
+                if (i < 6) {
+                    scaling_list[0..16].* = default.scaling_list_4x4[i];
+                } else {
+                    scaling_list[0..64].* = default.scaling_list_8x8[i - 6];
+                }
+                scaling_lists.use_default_scaling_matrix_mask |= @as(u16, 1) << @intCast(i);
+            }
+            scaling_lists.scaling_list_present_mask |= @as(u16, 1) << @intCast(i);
+        }
+    }
+
+    fn parseScalingList(scaling_list: []u8, reader: *BitReader) !bool {
+        var last_scale: u8 = 8;
+        var next_scale: u8 = 8;
+
+        for (0..scaling_list.len) |idx| {
+            if (next_scale != 0) {
+                const delta_scale: u8 = @bitCast(try reader.takeExpGolomb(i8));
+                next_scale = last_scale +% delta_scale;
+                if (idx == 0 and next_scale == 0) return true;
+            }
+            scaling_list[idx] = if (next_scale == 0) last_scale else next_scale;
+            last_scale = scaling_list[idx];
+        }
+
+        return false;
+    }
 };
 
 // Table E-2
@@ -368,7 +419,10 @@ pub fn parse(data: []const u8) !Sps {
             sps.bit_depth_chroma_minus8 = try bit_reader.takeExpGolomb(@TypeOf(sps.bit_depth_chroma_minus8));
             sps.flags.qpprime_y_zero_transform_bypass_flag = try bit_reader.takeBit() == 1;
             sps.flags.seq_scaling_matrix_present_flag = try bit_reader.takeBit() == 1;
-            if (sps.flags.seq_scaling_matrix_present_flag) try sps.parseScalingLists(&bit_reader);
+            if (sps.flags.seq_scaling_matrix_present_flag) {
+                const count: usize = if (sps.chroma_format_idc != .yuv444) 8 else 12;
+                try sps.scaling_lists.parse(&bit_reader, count, &ScalingLists.default);
+            }
         },
         else => {},
     }
@@ -460,54 +514,6 @@ pub fn getHeight(self: *const Sps) u32 {
     };
     const height_offset = (self.frame_crop.top + self.frame_crop.bottom) * crop_unit_y;
     return (self.pic_height_in_map_units_minus1 + 1) * 16 * field_factor - height_offset;
-}
-
-fn parseScalingLists(sps: *Sps, reader: *BitReader) !void {
-    const entries: usize = if (sps.chroma_format_idc != .yuv444) 8 else 12;
-    const scaling_lists = &sps.scaling_lists;
-    for (0..entries) |i| {
-        if (try reader.takeBit() == 0) {
-            switch (i) {
-                0 => scaling_lists.scaling_list_4x4[0] = default_4x4_intra,
-                3 => scaling_lists.scaling_list_4x4[3] = default_4x4_inter,
-                1, 2, 4, 5 => |j| scaling_lists.scaling_list_4x4[j] = scaling_lists.scaling_list_4x4[j - 1],
-                6 => scaling_lists.scaling_list_8x8[0] = default_8x8_intra,
-                7 => scaling_lists.scaling_list_8x8[1] = default_8x8_inter,
-                else => |j| scaling_lists.scaling_list_8x8[j - 6] = scaling_lists.scaling_list_8x8[j - 8],
-            }
-            continue;
-        }
-
-        const scaling_list: []u8 = if (i < 6) &scaling_lists.scaling_list_4x4[i] else &scaling_lists.scaling_list_8x8[i - 6];
-        if (try parseScalingList(scaling_list, reader)) {
-            switch (i) {
-                0...2 => scaling_list[0..16].* = default_4x4_intra,
-                3...5 => scaling_list[0..16].* = default_4x4_inter,
-                6, 8, 10 => scaling_list[0..64].* = default_8x8_intra,
-                else => scaling_list[0..64].* = default_8x8_inter,
-            }
-
-            scaling_lists.use_default_scaling_matrix_mask |= @as(u16, 1) << @intCast(i);
-        }
-        scaling_lists.scaling_list_present_mask |= @as(u16, 1) << @intCast(i);
-    }
-}
-
-fn parseScalingList(scaling_list: []u8, reader: *BitReader) !bool {
-    var last_scale: u8 = 8;
-    var next_scale: u8 = 8;
-
-    for (0..scaling_list.len) |idx| {
-        if (next_scale != 0) {
-            const delta_scale: u8 = @bitCast(try reader.takeExpGolomb(i8));
-            next_scale = last_scale +% delta_scale;
-            if (idx == 0 and next_scale == 0) return true;
-        }
-        scaling_list[idx] = if (next_scale == 0) last_scale else next_scale;
-        last_scale = scaling_list[idx];
-    }
-
-    return false;
 }
 
 const testing = std.testing;
