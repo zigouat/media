@@ -88,14 +88,16 @@ pub const ProfileIdc = enum(u8) {
     _,
 };
 
+// Packed structs start at the least significant bit, while constraint_set0_flag is the most
+// significant bit of the byte in the bitstream, hence the reversed order.
 pub const ConstraintSetFlags = packed struct(u8) {
-    constraint_set0_flag: bool,
-    constraint_set1_flag: bool,
-    constraint_set2_flag: bool,
-    constraint_set3_flag: bool,
-    constraint_set4_flag: bool,
-    constraint_set5_flag: bool,
     reserved_zero_2bits: u2,
+    constraint_set5_flag: bool,
+    constraint_set4_flag: bool,
+    constraint_set3_flag: bool,
+    constraint_set2_flag: bool,
+    constraint_set1_flag: bool,
+    constraint_set0_flag: bool,
 
     const zero = ConstraintSetFlags{
         .constraint_set0_flag = false,
@@ -106,6 +108,15 @@ pub const ConstraintSetFlags = packed struct(u8) {
         .constraint_set5_flag = false,
         .reserved_zero_2bits = 0,
     };
+
+    test "bit layout matches the bitstream" {
+        const cs0: ConstraintSetFlags = @fromBackingInt(0x80);
+        try std.testing.expect(cs0.constraint_set0_flag and !cs0.constraint_set5_flag);
+        const cs3: ConstraintSetFlags = @fromBackingInt(0x10);
+        try std.testing.expect(cs3.constraint_set3_flag and !cs3.constraint_set4_flag);
+        const cs5: ConstraintSetFlags = @fromBackingInt(0x04);
+        try std.testing.expect(cs5.constraint_set5_flag and cs5.reserved_zero_2bits == 0);
+    }
 };
 
 pub const LevelIdc = enum(u8) {
@@ -129,6 +140,25 @@ pub const LevelIdc = enum(u8) {
     @"6.1" = 61,
     @"6.2" = 62,
     _,
+
+    // MaxDpbMbs column of Table A-1. Level 1b is not representable here, see Sps.maxDpbFrames.
+    pub fn maxDpbMbs(level: LevelIdc) ?u32 {
+        return switch (level) {
+            .@"1" => 396,
+            .@"1.1" => 900,
+            .@"1.2", .@"1.3", .@"2" => 2376,
+            .@"2.1" => 4752,
+            .@"2.2", .@"3" => 8100,
+            .@"3.1" => 18000,
+            .@"3.2" => 20480,
+            .@"4", .@"4.1" => 32768,
+            .@"4.2" => 34816,
+            .@"5" => 110400,
+            .@"5.1", .@"5.2" => 184320,
+            .@"6", .@"6.1", .@"6.2" => 696320,
+            _ => null,
+        };
+    }
 };
 
 pub const ChromaFormatIdc = enum(u2) {
