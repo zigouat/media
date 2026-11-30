@@ -1,4 +1,5 @@
 pub const Sps = @import("h264/sps.zig");
+pub const Pps = @import("h264/pps.zig");
 
 const std = @import("std");
 const BitReader = @import("../io.zig").BitReader;
@@ -539,4 +540,5 @@ pub const ParameterSetReader = struct {
 test {
     std.testing.refAllDecls(@This());
     _ = @import("h264/sps.zig");
+    _ = @import("h264/pps.zig");
 }

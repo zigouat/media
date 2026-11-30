@@ -76,6 +76,14 @@ pub const BitReader = struct {
         };
     }
 
+    // more_rbsp_data() (7.2): true while bits remain before the rbsp_stop_one_bit.
+    // The underlying data must not have trailing zero bytes, so the stop bit is in the last byte.
+    pub fn moreRbspData(self: *BitReader) bool {
+        self.fill();
+        if (self.bit_count > 56) return true;
+        return @ctz(self.acc) < 63;
+    }
+
     fn fill(self: *BitReader) void {
         while (self.bit_count <= 56) {
             const byte = self.reader.takeByte() catch break;
@@ -221,6 +229,33 @@ pub const BitReader = struct {
 
         try std.testing.expectEqual(2, bit_reader.takeExpGolomb(i8));
         try std.testing.expectEqual(-2, bit_reader.takeExpGolomb(i8));
+    }
+
+    test "moreRbspData" {
+        // x264 4:2:0 PPS: transform_8x8_mode_flag is bit 26, the stop bit is bit 33.
+        const pps = [_]u8{ 0xEB, 0xE3, 0xCB, 0x22, 0xC0 };
+        var reader = Reader.fixed(&pps);
+        var bit_reader = BitReader.init(&reader);
+        _ = try bit_reader.takeBits(u26, 26);
+        try std.testing.expect(bit_reader.moreRbspData());
+        _ = try bit_reader.takeBits(u7, 7);
+        try std.testing.expect(!bit_reader.moreRbspData());
+
+        // A zero data bit before the stop bit still counts as data.
+        var zero_reader = Reader.fixed(&.{0b0100_0000});
+        var zero_bit_reader = BitReader.init(&zero_reader);
+        try std.testing.expect(zero_bit_reader.moreRbspData());
+        _ = try zero_bit_reader.takeBit();
+        try std.testing.expect(!zero_bit_reader.moreRbspData());
+
+        // More than 56 bits left: the stop bit is not loaded yet.
+        var long_reader = Reader.fixed(&(@as([9]u8, @splat(0)) ++ [_]u8{0x80}));
+        var long_bit_reader = BitReader.init(&long_reader);
+        try std.testing.expect(long_bit_reader.moreRbspData());
+
+        var empty_reader = Reader.fixed(&.{});
+        var empty_bit_reader = BitReader.init(&empty_reader);
+        try std.testing.expect(!empty_bit_reader.moreRbspData());
     }
 
     test "takeExpGolomb truncates values wider than the result type" {
