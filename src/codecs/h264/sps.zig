@@ -39,10 +39,14 @@ pub const Flags = packed struct(u8) {
 pub const ScalingLists = struct {
     scaling_list_4x4: [6][16]u8,
     scaling_list_8x8: [6][64]u8,
+    scaling_list_present_mask: u16,
+    use_default_scaling_matrix_mask: u16,
 
     pub const flat = ScalingLists{
         .scaling_list_4x4 = @splat(@splat(16)),
         .scaling_list_8x8 = @splat(@splat(16)),
+        .scaling_list_present_mask = 0,
+        .use_default_scaling_matrix_mask = 0,
     };
 };
 
@@ -201,12 +205,17 @@ fn parseScalingLists(sps: *Sps, reader: *BitReader) !void {
         }
 
         const scaling_list: []u8 = if (i < 6) &scaling_lists.scaling_list_4x4[i] else &scaling_lists.scaling_list_8x8[i - 6];
-        if (try parseScalingList(scaling_list, reader)) switch (i) {
-            0...2 => scaling_list[0..16].* = default_4x4_intra,
-            3...5 => scaling_list[0..16].* = default_4x4_inter,
-            6, 8, 10 => scaling_list[0..64].* = default_8x8_intra,
-            else => scaling_list[0..64].* = default_8x8_inter,
-        };
+        if (try parseScalingList(scaling_list, reader)) {
+            switch (i) {
+                0...2 => scaling_list[0..16].* = default_4x4_intra,
+                3...5 => scaling_list[0..16].* = default_4x4_inter,
+                6, 8, 10 => scaling_list[0..64].* = default_8x8_intra,
+                else => scaling_list[0..64].* = default_8x8_inter,
+            }
+
+            scaling_lists.use_default_scaling_matrix_mask |= @as(u16, 1) << @intCast(i);
+        }
+        scaling_lists.scaling_list_present_mask |= @as(u16, 1) << @intCast(i);
     }
 }
 
