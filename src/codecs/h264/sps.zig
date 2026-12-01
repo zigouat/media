@@ -38,7 +38,7 @@ pub const Flags = packed struct(u8) {
 
 // Table E-1
 pub const AspectRatioIdc = enum(u8) {
-    unspecified = 0,
+    unspecified,
     @"1:1",
     @"12:11",
     @"10:11",
@@ -249,7 +249,7 @@ pub const VuiParameters = struct {
         fn parse(reader: *BitReader) !HrdParameters {
             var hrd: HrdParameters = .{};
             const cpb_cnt_minus1 = try reader.takeExpGolomb(u32);
-            if (cpb_cnt_minus1 > 31) return error.InvalidSps;
+            if (cpb_cnt_minus1 > 31) return error.ParseError;
             hrd.cpb_cnt_minus1 = @intCast(cpb_cnt_minus1);
             hrd.bit_rate_scale = try reader.takeBits(u4, 4);
             hrd.cpb_size_scale = try reader.takeBits(u4, 4);
@@ -332,7 +332,7 @@ pub const VuiParameters = struct {
 
     fn takeChromaSampleLocType(reader: *BitReader) !u3 {
         const value = try reader.takeExpGolomb(u32);
-        if (value > 5) return error.InvalidSps;
+        if (value > 5) return error.ParseError;
         return @intCast(value);
     }
 };
@@ -345,7 +345,7 @@ chroma_format_idc: h264.ChromaFormatIdc = .yuv420,
 flags: Flags = .{},
 bit_depth_luma_minus8: u8 = 0,
 bit_depth_chroma_minus8: u8 = 0,
-log2_max_frame_num_minus4: u8,
+log2_max_frame_num_minus4: u4,
 scaling_lists: ScalingLists = .flat,
 pic_order_cnt_type: u8,
 log2_max_pic_order_cnt_lsb_minus4: u4 = 0,
@@ -394,7 +394,9 @@ pub const Rect = struct {
     }
 };
 
-pub fn parse(data: []const u8) !Sps {
+pub const Error = error{ParseError} || std.Io.Reader.Error;
+
+pub fn parse(data: []const u8) Error!Sps {
     var buffer: [16]u8 = undefined;
     var reader = ParameterSetReader.init(data, &buffer);
     var bit_reader = BitReader.init(&reader.interface);
@@ -427,13 +429,13 @@ pub fn parse(data: []const u8) !Sps {
         else => {},
     }
 
-    sps.log2_max_frame_num_minus4 = try bit_reader.takeExpGolomb(@TypeOf(sps.log2_max_frame_num_minus4));
+    sps.log2_max_frame_num_minus4 = try bit_reader.takeExpGolombInRange(u4, 0, 12);
     sps.pic_order_cnt_type = try bit_reader.takeExpGolomb(@TypeOf(sps.pic_order_cnt_type));
 
     switch (sps.pic_order_cnt_type) {
         0 => {
             const value = try bit_reader.takeExpGolomb(u32);
-            if (value > 12) return error.InvalidSps;
+            if (value > 12) return error.ParseError;
             sps.log2_max_pic_order_cnt_lsb_minus4 = @intCast(value);
         },
         1 => {
@@ -772,7 +774,7 @@ test "log2_max_pic_order_cnt_lsb_minus4 range" {
 
     // Same prefix with log2_max_pic_order_cnt_lsb_minus4=13.
     const out_of_range = [_]u8{ 0x42, 0x00, 0x1E, 0b11100011, 0b10000000 };
-    try testing.expectError(error.InvalidSps, Sps.parse(&out_of_range));
+    try testing.expectError(error.ParseError, Sps.parse(&out_of_range));
 }
 
 test "parse with frame cropping" {

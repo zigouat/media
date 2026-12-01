@@ -21,14 +21,14 @@ pub const Flags = packed struct(u8) {
 pub const WeightedBipredIdc = enum(u2) { default, explicit, implicit };
 
 pub const SliceGroupMapType = enum(u3) {
-    interleaved = 0,
-    dispersed = 1,
-    foreground_with_left_over = 2,
-    box_out = 3,
-    raster_scan = 4,
-    wipe = 5,
-    explicit = 6,
-    not_present = 7,
+    interleaved,
+    dispersed,
+    foreground_with_left_over,
+    box_out,
+    raster_scan,
+    wipe,
+    explicit,
+    not_present,
 };
 
 pub const SliceGroups = union(SliceGroupMapType) {
@@ -77,15 +77,17 @@ chroma_qp_index_offset: i8,
 second_chroma_qp_index_offset: i8,
 scaling_lists: ScalingLists,
 
-pub fn getSpsId(data: []const u8) !u8 {
+pub const Error = error{ ParseError, SpsMismatch } || std.Io.Reader.Error;
+
+pub fn getSpsId(data: []const u8) Error!u8 {
     var reader = std.Io.Reader.fixed(data);
     var bit_reader = BitReader.init(&reader);
 
-    _ = try takeInRange(&bit_reader, u8, 0, 255);
-    return takeInRange(&bit_reader, u8, 0, 31);
+    _ = try bit_reader.takeExpGolombInRange(u8, 0, 255);
+    return bit_reader.takeExpGolombInRange(u8, 0, 31);
 }
 
-pub fn parse(data: []const u8, sps: *const Sps) !Pps {
+pub fn parse(data: []const u8, sps: *const Sps) Error!Pps {
     var buffer: [16]u8 = undefined;
     // moreRbspData() needs the stop bit in the last byte.
     var reader = ParameterSetReader.init(std.mem.trimEnd(u8, data, &.{0}), &buffer);
@@ -93,26 +95,26 @@ pub fn parse(data: []const u8, sps: *const Sps) !Pps {
 
     var pps: Pps = undefined;
     pps.flags = .{};
-    pps.pic_parameter_set_id = try takeInRange(&bit_reader, u8, 0, 255);
-    pps.seq_parameter_set_id = try takeInRange(&bit_reader, u8, 0, 31);
+    pps.pic_parameter_set_id = try bit_reader.takeExpGolombInRange(u8, 0, 255);
+    pps.seq_parameter_set_id = try bit_reader.takeExpGolombInRange(u8, 0, 31);
     if (pps.seq_parameter_set_id != sps.seq_parameter_set_id) return error.SpsMismatch;
     pps.flags.entropy_coding_mode_flag = try bit_reader.takeBit() == 1;
     pps.flags.bottom_field_pic_order_in_frame_present_flag = try bit_reader.takeBit() == 1;
-    pps.num_slice_groups_minus1 = try takeInRange(&bit_reader, u3, 0, 7);
+    pps.num_slice_groups_minus1 = try bit_reader.takeExpGolombInRange(u3, 0, 7);
     pps.slice_groups = try parseSliceGroups(&bit_reader, pps.num_slice_groups_minus1);
-    pps.num_ref_idx_l0_default_active_minus1 = try takeInRange(&bit_reader, u8, 0, 31);
-    pps.num_ref_idx_l1_default_active_minus1 = try takeInRange(&bit_reader, u8, 0, 31);
+    pps.num_ref_idx_l0_default_active_minus1 = try bit_reader.takeExpGolombInRange(u8, 0, 31);
+    pps.num_ref_idx_l1_default_active_minus1 = try bit_reader.takeExpGolombInRange(u8, 0, 31);
     pps.flags.weighted_pred_flag = try bit_reader.takeBit() == 1;
     const weighted_bipred_idc = try bit_reader.takeBits(u2, 2);
-    if (weighted_bipred_idc > 2) return error.InvalidPps;
+    if (weighted_bipred_idc > 2) return error.ParseError;
     pps.weighted_bipred_idc = @fromBackingInt(weighted_bipred_idc);
 
     const pic_init_qp_minus26 = try bit_reader.takeExpGolomb(i32);
     const qp_bd_offset_y: i32 = 6 * @as(i32, sps.bit_depth_luma_minus8);
-    if (pic_init_qp_minus26 < -(26 + qp_bd_offset_y) or pic_init_qp_minus26 > 25) return error.InvalidPps;
+    if (pic_init_qp_minus26 < -(26 + qp_bd_offset_y) or pic_init_qp_minus26 > 25) return error.ParseError;
     pps.pic_init_qp_minus26 = @intCast(pic_init_qp_minus26);
-    pps.pic_init_qs_minus26 = try takeInRange(&bit_reader, i8, -26, 25);
-    pps.chroma_qp_index_offset = try takeInRange(&bit_reader, i8, -12, 12);
+    pps.pic_init_qs_minus26 = try bit_reader.takeExpGolombInRange(i8, -26, 25);
+    pps.chroma_qp_index_offset = try bit_reader.takeExpGolombInRange(i8, -12, 12);
     pps.flags.deblocking_filter_control_present_flag = try bit_reader.takeBit() == 1;
     pps.flags.constrained_intra_pred_flag = try bit_reader.takeBit() == 1;
     pps.flags.redundant_pic_cnt_present_flag = try bit_reader.takeBit() == 1;
@@ -130,7 +132,7 @@ pub fn parse(data: []const u8, sps: *const Sps) !Pps {
             pps.scaling_lists.use_default_scaling_matrix_mask = 0;
             try pps.scaling_lists.parse(&bit_reader, count, fall_back);
         }
-        pps.second_chroma_qp_index_offset = try takeInRange(&bit_reader, i8, -12, 12);
+        pps.second_chroma_qp_index_offset = try bit_reader.takeExpGolombInRange(i8, -12, 12);
     }
 
     return pps;
@@ -139,7 +141,7 @@ pub fn parse(data: []const u8, sps: *const Sps) !Pps {
 fn parseSliceGroups(reader: *BitReader, num_slice_groups_minus1: u3) !SliceGroups {
     if (num_slice_groups_minus1 == 0) return .not_present;
 
-    const map_type = try takeInRange(reader, u3, 0, 6);
+    const map_type = try reader.takeExpGolombInRange(u3, 0, 6);
     const num_slice_groups: usize = @as(usize, num_slice_groups_minus1) + 1;
     const tag: SliceGroupMapType = @fromBackingInt(map_type);
     switch (tag) {
@@ -160,7 +162,7 @@ fn parseSliceGroups(reader: *BitReader, num_slice_groups_minus1: u3) !SliceGroup
             return .{ .foreground_with_left_over = groups };
         },
         .box_out, .raster_scan, .wipe => {
-            if (num_slice_groups_minus1 != 1) return error.InvalidPps;
+            if (num_slice_groups_minus1 != 1) return error.ParseError;
             const changing: SliceGroups.Changing = .{
                 .slice_group_change_direction_flag = try reader.takeBit() == 1,
                 .slice_group_change_rate_minus1 = try reader.takeExpGolomb(u32),
@@ -184,15 +186,6 @@ fn parseSliceGroups(reader: *BitReader, num_slice_groups_minus1: u3) !SliceGroup
     }
 }
 
-fn takeInRange(reader: *BitReader, comptime T: type, comptime min: comptime_int, comptime max: comptime_int) !T {
-    const Wide = switch (@typeInfo(T).int.signedness) {
-        .unsigned => u32,
-        .signed => i32,
-    };
-    const value = try reader.takeExpGolomb(Wide);
-    if (value < min or value > max) return error.InvalidPps;
-    return @intCast(value);
-}
 
 const testing = std.testing;
 
@@ -332,7 +325,7 @@ test "PPS scaling lists use the defaults (rule A) and 4:4:4 reads 12 lists" {
 test "getSpsId" {
     // pps 3, sps 5
     try testing.expectEqual(5, try Pps.getSpsId(&bitsToBytes("00100" ++ "00110")));
-    try testing.expectError(error.InvalidPps, Pps.getSpsId(&bitsToBytes("1" ++ "00000100001")));
+    try testing.expectError(error.ParseError, Pps.getSpsId(&bitsToBytes("1" ++ "00000100001")));
 
     const sps = testSps(.yuv420, 0);
     try testing.expectError(error.SpsMismatch, Pps.parse(&bitsToBytes("00100" ++ "00110"), &sps));
@@ -405,7 +398,7 @@ test "field out of range" {
         for (bits, 0..) |bit, i| {
             if (bit == '1') data[i / 8] |= @as(u8, 0x80) >> @intCast(i % 8);
         }
-        try testing.expectError(error.InvalidPps, Pps.parse(data[0..@divCeil(bits.len, 8)], &sps));
+        try testing.expectError(error.ParseError, Pps.parse(data[0..@divCeil(bits.len, 8)], &sps));
     }
 }
 
@@ -431,16 +424,16 @@ test "field range limits are accepted" {
 test "pic_init_qp_minus26 lower bound follows the luma bit depth" {
     // pic_init_qp_minus26 -27
     const data = bitsToBytes("1" ++ "1" ++ "00" ++ "1" ++ "1" ++ "1" ++ "0" ++ "00" ++ "00000110111" ++ "1" ++ "1" ++ "000" ++ "1");
-    try testing.expectError(error.InvalidPps, Pps.parse(&data, &testSps(.yuv420, 0)));
+    try testing.expectError(error.ParseError, Pps.parse(&data, &testSps(.yuv420, 0)));
     _ = try Pps.parse(&data, &testSps(.yuv420, 1));
 }
 
 test "slice group syntax out of range" {
     const sps = testSps(.yuv420, 0);
     // groups-1 = 8
-    try testing.expectError(error.InvalidPps, Pps.parse(&.{ 0b1100_0001, 0b0010_0000 }, &sps));
+    try testing.expectError(error.ParseError, Pps.parse(&.{ 0b1100_0001, 0b0010_0000 }, &sps));
     // groups-1 = 1, type 7
-    try testing.expectError(error.InvalidPps, Pps.parse(&.{ 0b1100_0100, 0b0010_0000 }, &sps));
+    try testing.expectError(error.ParseError, Pps.parse(&.{ 0b1100_0100, 0b0010_0000 }, &sps));
     // groups-1 = 2, type 3 (changing slice groups need exactly 2 groups)
-    try testing.expectError(error.InvalidPps, Pps.parse(&.{ 0b1100_0110, 0b0100_1100 }, &sps));
+    try testing.expectError(error.ParseError, Pps.parse(&.{ 0b1100_0110, 0b0100_1100 }, &sps));
 }
