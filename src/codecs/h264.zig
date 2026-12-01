@@ -1,6 +1,7 @@
 pub const Sps = @import("h264/sps.zig");
 pub const Pps = @import("h264/pps.zig");
 pub const Slice = @import("h264/slice.zig");
+pub const PocDecoder = @import("h264/poc_decoder.zig");
 
 const std = @import("std");
 const BitReader = @import("../io.zig").BitReader;
@@ -542,4 +543,5 @@ test {
     std.testing.refAllDecls(@This());
     _ = @import("h264/sps.zig");
     _ = @import("h264/pps.zig");
+    _ = @import("h264/poc_decoder.zig");
 }
