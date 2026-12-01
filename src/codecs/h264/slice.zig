@@ -23,16 +23,22 @@ pub const SliceType = enum(u3) {
     si,
 };
 
-pub const Flags = packed struct(u8) {
+pub const Flags = packed struct(u16) {
     all_slices_same_type: bool = false,
     field_pic_flag: bool = false,
     bottom_field_flag: bool = false,
     direct_spatial_mv_pred_flag: bool = false,
     num_ref_idx_active_override_flag: bool = false,
-    _pad: u3 = 0,
+    // dec_ref_pic_marking: the first two in IDR pictures, the others in non-IDR reference pictures.
+    no_output_of_prior_pics_flag: bool = false,
+    long_term_reference_flag: bool = false,
+    adaptive_ref_pic_marking_mode_flag: bool = false,
+    // A memory_management_control_operation equal to 5 is present.
+    memory_management_control_operation_5: bool = false,
+    _pad: u7 = 0,
 };
 
-// Must be below PicSizeInMbs (PicSizeInMbs / 2 with MBAFF), which needs the SPS.
+// Below PicSizeInMbs (PicSizeInMbs / 2 in MBAFF frames).
 first_mb_in_slice: u32,
 slice_type: SliceType,
 flags: Flags,
@@ -94,6 +100,8 @@ pub fn parse(nal: []const u8, pps: *const Pps, sps: *const Sps) Error!Slice {
         if (slice.flags.field_pic_flag) slice.flags.bottom_field_flag = try bit_reader.takeBit() == 1;
     }
 
+    try checkFirstMbInSlice(&slice, sps);
+
     slice.idr_pic_id = 0;
     if (idr) slice.idr_pic_id = try bit_reader.takeExpGolombInRange(u16, 0, 65535);
 
@@ -147,14 +155,164 @@ pub fn parse(nal: []const u8, pps: *const Pps, sps: *const Sps) Error!Slice {
         }
     }
 
+    try slice.skipRefPicListModification(&bit_reader, sps);
+    try slice.skipPredWeightTable(&bit_reader, sps, pps);
+    if (nal_header.ref_idc != 0) try slice.parseDecRefPicMarking(&bit_reader, sps, idr);
+
     return slice;
 }
 
+// 7.3.3.3. Only the flags are stored; the memory_management_control_operation arguments are validated and dropped.
+fn parseDecRefPicMarking(slice: *Slice, bit_reader: *BitReader, sps: *const Sps, idr: bool) Error!void {
+    if (idr) {
+        slice.flags.no_output_of_prior_pics_flag = try bit_reader.takeBit() == 1;
+        slice.flags.long_term_reference_flag = try bit_reader.takeBit() == 1;
+        if (slice.flags.long_term_reference_flag and sps.max_num_ref_frames == 0) return error.ParseError;
+        return;
+    }
+
+    slice.flags.adaptive_ref_pic_marking_mode_flag = try bit_reader.takeBit() == 1;
+    if (!slice.flags.adaptive_ref_pic_marking_mode_flag) return;
+
+    // Same bounds as in skipRefPicListModification; LongTermFrameIdx < max_num_ref_frames <= 16.
+    const log2_max_frame_num: u5 = sps.log2_max_frame_num_minus4;
+    const log2_max_pic_num = log2_max_frame_num + 4 + @intFromBool(slice.flags.field_pic_flag);
+    const one: u32 = 1;
+    const max_pic_num = one << log2_max_pic_num;
+    const max_long_term_pic_num: u32 = if (slice.flags.field_pic_flag) 31 else 15;
+
+    // Operations seen so far (Table 7-9). At most one 4, 5 and 6; no 5 together with 1..3 or after 6.
+    var seen: packed struct(u4) {
+        // 1, 2, 3: mark a short-term or long-term picture as unused, or make a short-term one long-term.
+        mark_picture: bool = false,
+        // 4: set the maximum long-term frame index.
+        max_long_term_frame_idx: bool = false,
+        // 5: mark all pictures as unused.
+        mark_all_unused: bool = false,
+        // 6: mark the current picture as long-term.
+        current_long_term: bool = false,
+    } = .{};
+    while (true) {
+        const operation = try bit_reader.takeExpGolombInRange(u3, 0, 6);
+        if (operation == 0) break;
+
+        switch (operation) {
+            1, 2, 3 => {
+                if (seen.mark_all_unused) return error.ParseError;
+                seen.mark_picture = true;
+            },
+            4 => {
+                if (seen.max_long_term_frame_idx) return error.ParseError;
+                seen.max_long_term_frame_idx = true;
+            },
+            5 => {
+                if (seen.mark_all_unused or seen.mark_picture or seen.current_long_term) return error.ParseError;
+                seen.mark_all_unused = true;
+            },
+            6 => {
+                if (seen.current_long_term) return error.ParseError;
+                seen.current_long_term = true;
+            },
+            else => unreachable,
+        }
+
+        // difference_of_pic_nums_minus1, long_term_pic_num or max_long_term_frame_idx_plus1.
+        const max: u32 = switch (operation) {
+            1, 3 => max_pic_num - 1,
+            2 => max_long_term_pic_num,
+            4 => sps.max_num_ref_frames,
+            else => 0,
+        };
+        if (operation <= 4 and try bit_reader.takeExpGolomb(u32) > max) return error.ParseError;
+        // long_term_frame_idx
+        if (operation == 3 or operation == 6) _ = try bit_reader.takeExpGolombInRange(u4, 0, 15);
+        if (operation == 5) slice.flags.memory_management_control_operation_5 = true;
+    }
+}
+
+// 7.3.3.2. Validated but not stored.
+fn skipPredWeightTable(slice: *const Slice, bit_reader: *BitReader, sps: *const Sps, pps: *const Pps) Error!void {
+    const explicit = switch (slice.slice_type) {
+        .p, .sp => pps.flags.weighted_pred_flag,
+        .b => pps.weighted_bipred_idc == .explicit,
+        .i, .si => false,
+    };
+    if (!explicit) return;
+
+    // ChromaArrayType != 0
+    const chroma = !sps.flags.separate_colour_plane_flag and sps.chroma_format_idc != .monochrome;
+
+    _ = try bit_reader.takeExpGolombInRange(u3, 0, 7);
+    if (chroma) _ = try bit_reader.takeExpGolombInRange(u3, 0, 7);
+
+    const num_ref_idx_active_minus1 = [2]u5{ slice.num_ref_idx_l0_active_minus1, slice.num_ref_idx_l1_active_minus1 };
+    const list_count: usize = if (slice.slice_type == .b) 2 else 1;
+    for (num_ref_idx_active_minus1[0..list_count]) |max_index| {
+        const entry_count: usize = max_index;
+        for (0..entry_count + 1) |_| {
+            // Luma weight and offset.
+            if (try bit_reader.takeBit() == 1) {
+                for (0..2) |_| _ = try bit_reader.takeExpGolombInRange(i8, -128, 127);
+            }
+            // Cb weight and offset, then Cr weight and offset.
+            if (chroma and try bit_reader.takeBit() == 1) {
+                for (0..4) |_| _ = try bit_reader.takeExpGolombInRange(i8, -128, 127);
+            }
+        }
+    }
+}
+
+// 7.3.3.1. Validated but not stored.
+fn skipRefPicListModification(slice: *const Slice, bit_reader: *BitReader, sps: *const Sps) Error!void {
+    if (slice.slice_type == .i or slice.slice_type == .si) return;
+
+    // MaxPicNum (7.4.3), at most 2^17. LongTermPicNum is at most 15 for frames and 31 for fields
+    // (8-29..8-33, LongTermFrameIdx < max_num_ref_frames <= 16).
+    const log2_max_frame_num: u5 = sps.log2_max_frame_num_minus4;
+    const log2_max_pic_num = log2_max_frame_num + 4 + @intFromBool(slice.flags.field_pic_flag);
+    const one: u32 = 1;
+    const max_pic_num = one << log2_max_pic_num;
+    const max_long_term_pic_num: u32 = if (slice.flags.field_pic_flag) 31 else 15;
+
+    const num_ref_idx_active_minus1 = [2]u5{ slice.num_ref_idx_l0_active_minus1, slice.num_ref_idx_l1_active_minus1 };
+    const list_count: usize = if (slice.slice_type == .b) 2 else 1;
+    for (num_ref_idx_active_minus1[0..list_count]) |max_index| {
+        if (try bit_reader.takeBit() == 0) continue;
+
+        var count: u6 = 0;
+        while (true) : (count += 1) {
+            const modification_of_pic_nums_idc = try bit_reader.takeExpGolombInRange(u2, 0, 3);
+            if (modification_of_pic_nums_idc == 3) break;
+            if (count > max_index) return error.ParseError;
+
+            const value = try bit_reader.takeExpGolomb(u32);
+            const max = if (modification_of_pic_nums_idc == 2) max_long_term_pic_num else max_pic_num - 1;
+            if (value > max) return error.ParseError;
+        }
+        if (count == 0) return error.ParseError;
+    }
+}
+
+// 7-13, 7-16, 7-18, 7-27, 7-28, 7-31
+fn checkFirstMbInSlice(slice: *const Slice, sps: *const Sps) Error!void {
+    const pic_width_in_mbs = std.math.add(u32, sps.pic_width_in_mbs_minus1, 1) catch return error.ParseError;
+    const pic_height_in_map_units = std.math.add(u32, sps.pic_height_in_map_units_minus1, 1) catch return error.ParseError;
+    const frame_height_in_mbs = if (sps.flags.frame_mbs_only_flag)
+        pic_height_in_map_units
+    else
+        std.math.mul(u32, 2, pic_height_in_map_units) catch return error.ParseError;
+    const pic_height_in_mbs = if (slice.flags.field_pic_flag) frame_height_in_mbs / 2 else frame_height_in_mbs;
+    const pic_size_in_mbs = std.math.mul(u32, pic_width_in_mbs, pic_height_in_mbs) catch return error.ParseError;
+    const mbaff_frame = sps.flags.mb_adaptive_frame_field_flag and !slice.flags.field_pic_flag;
+    const max_first_mb = if (mbaff_frame) pic_size_in_mbs / 2 else pic_size_in_mbs;
+    if (slice.first_mb_in_slice >= max_first_mb) return error.ParseError;
+}
 // Only slices without partitioning (7.3.2.8); data partitions (types 2-4) are Extended profile only.
 fn nalHeader(nal: []const u8) Error!h264.NalHeader {
     if (nal.len == 0) return error.EndOfStream;
     const header = h264.NalHeader.fromByte(nal[0]);
     if (header.nal_type != .non_idr and header.nal_type != .idr) return error.ParseError;
+    if (header.nal_type == .idr and header.ref_idc == 0) return error.ParseError;
     return header;
 }
 
@@ -390,6 +548,7 @@ fn everyFieldParameterSets() !struct { Sps, Pps } {
     var sps = try Sps.parse(&.{ 0x64, 0x00, 0x0D, 0xAC, 0xD9, 0x41, 0x41, 0xFB, 0x01, 0x10, 0x00, 0x00, 0x03, 0x00, 0x10, 0x00, 0x00, 0x03, 0x03, 0x20, 0xF1, 0x42, 0x99, 0x60 });
     sps.flags.separate_colour_plane_flag = true;
     sps.flags.frame_mbs_only_flag = false;
+    sps.flags.mb_adaptive_frame_field_flag = true;
     sps.flags.delta_pic_order_always_zero_flag = false;
     sps.log2_max_frame_num_minus4 = 12;
     sps.pic_order_cnt_type = 1;
@@ -403,8 +562,9 @@ test "parse slice header with every field" {
     const sps, const pps = try everyFieldParameterSets();
     // B slice in a bottom field: first_mb 3, slice_type 6, pps 0, colour_plane_id 2, frame_num 0xBEEF (16 bits),
     // field_pic_flag 1, bottom_field_flag 1, delta_pic_order_cnt[0] -3 ([1] is absent in a field),
-    // redundant_pic_cnt 5, direct_spatial_mv_pred_flag 0, override 1, l0 20, l1 25 (above 15 is allowed in a field).
-    const slice = try Slice.parse(&.{ 0x01, 0x21, 0xF5, 0xF7, 0x7E, 0x73, 0x21, 0x50, 0xD4 }, &pps, &sps);
+    // redundant_pic_cnt 5, direct_spatial_mv_pred_flag 0, override 1, l0 20, l1 25 (above 15 is allowed in a field),
+    // l0 modifications: long_term_pic_num 31, then abs_diff_pic_num_minus1 2^17 - 1 (MaxPicNum - 1); l1: one with idc 1.
+    const slice = try Slice.parse(&.{ 0x01, 0x21, 0xF5, 0xF7, 0x7E, 0x73, 0x21, 0x50, 0xD5, 0x82, 0x08, 0x00, 0x02, 0x00, 0x00, 0x25, 0x49 }, &pps, &sps);
 
     try testing.expectEqualDeep(Slice{
         .first_mb_in_slice = 3,
@@ -431,6 +591,10 @@ test "parse slice header with every field" {
 test "invalid slice headers" {
     const sps, const pps = try everyFieldParameterSets();
     const nals = [_][]const u8{
+        // first_mb_in_slice 300 in a field (20 x 15 = 300 MBs)
+        &.{ 0x41, 0x00, 0x96, 0x88, 0x80, 0x00, 0x14 },
+        // first_mb_in_slice 300 in an MBAFF frame (600 MBs, counted in pairs)
+        &.{ 0x41, 0x00, 0x96, 0x88, 0x80, 0x00, 0x08 },
         // slice_type 10
         &.{ 0x41, 0x8B, 0xC0 },
         // P slice in an IDR
@@ -441,6 +605,15 @@ test "invalid slice headers" {
         &.{ 0x41, 0x88, 0xE0, 0x00, 0x08 },
         // num_ref_idx_l0_active_minus1 16 in a frame
         &.{ 0x41, 0x9A, 0x00, 0x00, 0x3C, 0x23 },
+        // The slices below are the "every field" slice (l0 20, l1 25) with different modifications.
+        // l0: 22 modifications for 21 entries
+        &.{ 0x01, 0x21, 0xF5, 0xF7, 0x7E, 0x73, 0x21, 0x50, 0xD5, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x54, 0x88 },
+        // l0: long_term_pic_num 32 in a field
+        &.{ 0x01, 0x21, 0xF5, 0xF7, 0x7E, 0x73, 0x21, 0x50, 0xD5, 0x82, 0x12, 0x20 },
+        // l0: abs_diff_pic_num_minus1 2^17 (MaxPicNum)
+        &.{ 0x01, 0x21, 0xF5, 0xF7, 0x7E, 0x73, 0x21, 0x50, 0xD6, 0x00, 0x00, 0x80, 0x00, 0x48, 0x80 },
+        // l0: first modification_of_pic_nums_idc is 3
+        &.{ 0x01, 0x21, 0xF5, 0xF7, 0x7E, 0x73, 0x21, 0x50, 0xD4, 0x88 },
     };
     for (nals) |nal| try testing.expectError(error.ParseError, Slice.parse(nal, &pps, &sps));
 }
