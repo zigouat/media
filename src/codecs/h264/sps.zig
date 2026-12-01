@@ -360,16 +360,22 @@ pub const PicOrderCntType1 = struct {
     offset_for_non_ref_pic: i32 = 0,
     offset_for_top_to_bottom_field: i32 = 0,
     num_ref_frames_in_pic_order_cnt_cycle: u8 = 0,
+    // ExpectedDeltaPerPicOrderCntCycle (7-12): the sum of offset_for_ref_frame.
+    expected_delta_per_pic_order_cnt_cycle: i32 = 0,
     offset_for_ref_frame: [256]i32 = @splat(0),
 
     fn parse(bit_reader: *BitReader) !PicOrderCntType1 {
+        // 7.4.2.1.1: the offsets are in -2^31 + 1 .. 2^31 - 1.
+        const offset_min = -std.math.maxInt(i32);
+        const offset_max = std.math.maxInt(i32);
         var result: PicOrderCntType1 = .{};
-        result.offset_for_non_ref_pic = try bit_reader.takeExpGolomb(i32);
-        result.offset_for_top_to_bottom_field = try bit_reader.takeExpGolomb(i32);
-        result.num_ref_frames_in_pic_order_cnt_cycle = try bit_reader.takeExpGolomb(u8);
+        result.offset_for_non_ref_pic = try bit_reader.takeExpGolombInRange(i32, offset_min, offset_max);
+        result.offset_for_top_to_bottom_field = try bit_reader.takeExpGolombInRange(i32, offset_min, offset_max);
+        result.num_ref_frames_in_pic_order_cnt_cycle = try bit_reader.takeExpGolombInRange(u8, 0, 255);
 
         for (0..result.num_ref_frames_in_pic_order_cnt_cycle) |idx| {
-            result.offset_for_ref_frame[idx] = try bit_reader.takeExpGolomb(i32);
+            result.offset_for_ref_frame[idx] = try bit_reader.takeExpGolombInRange(i32, offset_min, offset_max);
+            result.expected_delta_per_pic_order_cnt_cycle +%= result.offset_for_ref_frame[idx];
         }
 
         return result;
@@ -674,6 +680,7 @@ test "parse SPS with every field" {
     try testing.expectEqual(3, poc.offset_for_top_to_bottom_field);
     try testing.expectEqual(3, poc.num_ref_frames_in_pic_order_cnt_cycle);
     try testing.expectEqualSlices(i32, &.{ 1, -2, 4 }, poc.offset_for_ref_frame[0..3]);
+    try testing.expectEqual(3, poc.expected_delta_per_pic_order_cnt_cycle);
     try testing.expectEqual(4, sps.max_num_ref_frames);
     try testing.expectEqual(119, sps.pic_width_in_mbs_minus1);
     try testing.expectEqual(33, sps.pic_height_in_map_units_minus1);
@@ -774,6 +781,21 @@ test "log2_max_pic_order_cnt_lsb_minus4 range" {
 
     // Same prefix with log2_max_pic_order_cnt_lsb_minus4=13.
     const out_of_range = [_]u8{ 0x42, 0x00, 0x1E, 0b11100011, 0b10000000 };
+    try testing.expectError(error.ParseError, Sps.parse(&out_of_range));
+}
+
+test "num_ref_frames_in_pic_order_cnt_cycle range" {
+    // baseline, level 3.0, sps_id 0, log2_max_frame_num_minus4 0, pic_order_cnt_type 1, delta_pic_order_always_zero 0,
+    // both offsets 0, 255 offset_for_ref_frame equal to 0, then minimal remaining fields.
+    const max_valid = [_]u8{
+        0x42, 0x00, 0x1E, 0xD3, 0x00, 0x80, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+        0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xBC, 0x80,
+    };
+    const sps = try Sps.parse(&max_valid);
+    try testing.expectEqual(255, sps.pic_order_cnt_type1.num_ref_frames_in_pic_order_cnt_cycle);
+
+    // Same prefix with num_ref_frames_in_pic_order_cnt_cycle 256.
+    const out_of_range = [_]u8{ 0x42, 0x00, 0x1E, 0xD3, 0x00, 0x80, 0xDE, 0x40 };
     try testing.expectError(error.ParseError, Sps.parse(&out_of_range));
 }
 
