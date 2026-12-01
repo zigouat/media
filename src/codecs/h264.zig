@@ -1,6 +1,7 @@
 pub const Sps = @import("h264/sps.zig");
 pub const Pps = @import("h264/pps.zig");
 pub const Slice = @import("h264/slice.zig");
+pub const PocDecoder = @import("h264/poc_decoder.zig");
 
 const std = @import("std");
 const BitReader = @import("../io.zig").BitReader;
@@ -538,127 +539,9 @@ pub const ParameterSetReader = struct {
     }
 };
 
-pub const PocDecoder = struct {
-    prev_pic_order_cnt_lsb: u16,
-    prev_pic_order_cnt_msb: i32,
-    prev_frame_num: u16,
-    prev_frame_num_offset: i32,
-
-    pub const init: PocDecoder = .{
-        .prev_pic_order_cnt_lsb = 0,
-        .prev_pic_order_cnt_msb = 0,
-        .prev_frame_num = 0,
-        .prev_frame_num_offset = 0,
-    };
-
-    // Fields only have one of the two counts; the other is returned as 0.
-    pub fn next(poc_decoder: *PocDecoder, nal_header: NalHeader, sps: *const Sps, slice: *const Slice) [2]i32 {
-        return switch (sps.pic_order_cnt_type) {
-            0 => poc_decoder.calculatePocForCntType0(nal_header, sps, slice),
-            1 => poc_decoder.calculatePocForCntType1(nal_header, sps, slice),
-            else => .{ 0, 0 },
-        };
-    }
-
-    fn calculatePocForCntType0(poc_decoder: *PocDecoder, nal_header: NalHeader, sps: *const Sps, slice: *const Slice) [2]i32 {
-        if (nal_header.nal_type == .idr) {
-            poc_decoder.prev_pic_order_cnt_lsb = 0;
-            poc_decoder.prev_pic_order_cnt_msb = 0;
-        }
-
-        const one: u17 = 1;
-        const log2_max_pic_order_cnt_lsb_minus4: u5 = sps.log2_max_pic_order_cnt_lsb_minus4;
-        const max_pic_order_cnt_lsb = one << (log2_max_pic_order_cnt_lsb_minus4 + 4);
-        const pic_order_cnt_lsb = slice.pic_order_cnt_lsb;
-        const prev_pic_order_cnt_lsb = poc_decoder.prev_pic_order_cnt_lsb;
-
-        const pic_order_cnt_msb = if ((pic_order_cnt_lsb < prev_pic_order_cnt_lsb) and (prev_pic_order_cnt_lsb - pic_order_cnt_lsb >= max_pic_order_cnt_lsb / 2))
-            poc_decoder.prev_pic_order_cnt_msb +% max_pic_order_cnt_lsb
-        else if ((pic_order_cnt_lsb > prev_pic_order_cnt_lsb) and (pic_order_cnt_lsb - prev_pic_order_cnt_lsb > max_pic_order_cnt_lsb / 2))
-            poc_decoder.prev_pic_order_cnt_msb -% max_pic_order_cnt_lsb
-        else
-            poc_decoder.prev_pic_order_cnt_msb;
-
-        // 8-4 and 8-5: a field's own count is PicOrderCntMsb + pic_order_cnt_lsb.
-        const field_order_cnt = pic_order_cnt_msb +% pic_order_cnt_lsb;
-        const poc: [2]i32 = if (!slice.flags.field_pic_flag)
-            .{ field_order_cnt, field_order_cnt +% slice.delta_pic_order_cnt_bottom }
-        else if (!slice.flags.bottom_field_flag)
-            .{ field_order_cnt, 0 }
-        else
-            .{ 0, field_order_cnt };
-
-        if (nal_header.ref_idc != 0) {
-            if (slice.flags.memory_management_control_operation_5) {
-                // After mmco5 the top count becomes TopFieldOrderCnt - tempPicOrderCnt; 0 for a bottom field.
-                const temp_pic_order_cnt = picOrderCnt(slice, poc);
-                const top_after_mmco5: u32 = @bitCast(poc[0] -% temp_pic_order_cnt);
-                poc_decoder.prev_pic_order_cnt_msb = 0;
-                poc_decoder.prev_pic_order_cnt_lsb = if (slice.flags.bottom_field_flag) 0 else @truncate(top_after_mmco5);
-            } else {
-                poc_decoder.prev_pic_order_cnt_msb = pic_order_cnt_msb;
-                poc_decoder.prev_pic_order_cnt_lsb = pic_order_cnt_lsb;
-            }
-        }
-        return poc;
-    }
-
-    fn calculatePocForCntType1(poc_decoder: *PocDecoder, nal_header: NalHeader, sps: *const Sps, slice: *const Slice) [2]i32 {
-        const pic_order = &sps.pic_order_cnt_type1;
-        const one: u17 = 1;
-        const log2_max_frame_num_minus4: u5 = sps.log2_max_frame_num_minus4;
-        const max_frame_num = one << (log2_max_frame_num_minus4 + 4);
-
-        const frame_num_offset = if (nal_header.nal_type == .idr)
-            0
-        else if (poc_decoder.prev_frame_num > slice.frame_num)
-            poc_decoder.prev_frame_num_offset +% max_frame_num
-        else
-            poc_decoder.prev_frame_num_offset;
-
-        var abs_frame_num: i32 = if (pic_order.num_ref_frames_in_pic_order_cnt_cycle != 0) frame_num_offset +% slice.frame_num else 0;
-        if (nal_header.ref_idc == 0 and abs_frame_num > 0) abs_frame_num -= 1;
-
-        const pic_order_cnt_cycle_cnt: i32 = if (abs_frame_num > 0) @divTrunc(abs_frame_num - 1, pic_order.num_ref_frames_in_pic_order_cnt_cycle) else 0;
-        const frame_num_in_pic_order_cnt_cycle: i32 = if (abs_frame_num > 0) @rem(abs_frame_num - 1, pic_order.num_ref_frames_in_pic_order_cnt_cycle) else 0;
-
-        var expected_pic_order_cnt: i32 = 0;
-        if (abs_frame_num > 0) {
-            expected_pic_order_cnt = pic_order_cnt_cycle_cnt *% pic_order.expected_delta_per_pic_order_cnt_cycle;
-            for (0..@intCast(frame_num_in_pic_order_cnt_cycle + 1)) |i| expected_pic_order_cnt +%= pic_order.offset_for_ref_frame[i];
-        }
-
-        if (nal_header.ref_idc == 0) expected_pic_order_cnt = expected_pic_order_cnt +% pic_order.offset_for_non_ref_pic;
-
-        if (slice.flags.memory_management_control_operation_5) {
-            poc_decoder.prev_frame_num = 0;
-            poc_decoder.prev_frame_num_offset = 0;
-        } else {
-            poc_decoder.prev_frame_num = slice.frame_num;
-            poc_decoder.prev_frame_num_offset = frame_num_offset;
-        }
-
-        if (!slice.flags.field_pic_flag) {
-            const top_field_order_cnt = expected_pic_order_cnt +% slice.delta_pic_order_cnt[0];
-            return .{
-                top_field_order_cnt,
-                top_field_order_cnt +% pic_order.offset_for_top_to_bottom_field +% slice.delta_pic_order_cnt[1],
-            };
-        } else if (!slice.flags.bottom_field_flag) {
-            return .{ expected_pic_order_cnt +% slice.delta_pic_order_cnt[0], 0 };
-        } else {
-            return .{ 0, expected_pic_order_cnt +% pic_order.offset_for_top_to_bottom_field +% slice.delta_pic_order_cnt[0] };
-        }
-    }
-
-    // 8-1
-    fn picOrderCnt(slice: *const Slice, poc: [2]i32) i32 {
-        return if (!slice.flags.field_pic_flag) @min(poc[0], poc[1]) else if (slice.flags.bottom_field_flag) poc[1] else poc[0];
-    }
-};
-
 test {
     std.testing.refAllDecls(@This());
     _ = @import("h264/sps.zig");
     _ = @import("h264/pps.zig");
+    _ = @import("h264/poc_decoder.zig");
 }

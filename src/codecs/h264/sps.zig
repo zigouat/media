@@ -437,6 +437,7 @@ pub fn parse(data: []const u8) Error!Sps {
 
     sps.log2_max_frame_num_minus4 = try bit_reader.takeExpGolombInRange(u4, 0, 12);
     sps.pic_order_cnt_type = try bit_reader.takeExpGolomb(@TypeOf(sps.pic_order_cnt_type));
+    if (sps.pic_order_cnt_type > 2) return error.ParseError;
 
     switch (sps.pic_order_cnt_type) {
         0 => {
