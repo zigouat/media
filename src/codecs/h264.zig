@@ -1,5 +1,6 @@
 pub const Sps = @import("h264/sps.zig");
 pub const Pps = @import("h264/pps.zig");
+pub const Slice = @import("h264/slice.zig");
 
 const std = @import("std");
 const BitReader = @import("../io.zig").BitReader;
@@ -13,7 +14,7 @@ pub const annexb_start_code = [_]u8{ 0x00, 0x00, 0x00, 0x01 };
 
 /// H.264 NAL unit types.
 pub const NalType = enum(u5) {
-    unspecified0 = 0,
+    unspecified0,
     non_idr,
     part_a,
     part_b,

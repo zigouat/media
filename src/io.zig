@@ -76,6 +76,17 @@ pub const BitReader = struct {
         };
     }
 
+    pub fn takeExpGolombInRange(self: *BitReader, comptime T: type, comptime min: comptime_int, comptime max: comptime_int) (Reader.Error || error{ParseError})!T {
+        comptime assert(min >= std.math.minInt(T) and max <= std.math.maxInt(T));
+        const Wide = switch (@typeInfo(T).int.signedness) {
+            .unsigned => u32,
+            .signed => i32,
+        };
+        const value = try self.takeExpGolomb(Wide);
+        if (value < min or value > max) return error.ParseError;
+        return @intCast(value);
+    }
+
     // more_rbsp_data() (7.2): true while bits remain before the rbsp_stop_one_bit.
     // The underlying data must not have trailing zero bytes, so the stop bit is in the last byte.
     pub fn moreRbspData(self: *BitReader) bool {
