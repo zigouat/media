@@ -539,9 +539,93 @@ pub const ParameterSetReader = struct {
     }
 };
 
+pub const NalIterator = struct {
+    data: []const u8,
+    pos: usize,
+
+    pub fn init(data: []const u8) error{InvalidStream}!NalIterator {
+        if (data.len < 4 or data[0] != 0 or data[1] != 0) return error.InvalidStream;
+        switch (data[2]) {
+            0 => if (data[3] != 1) return error.InvalidStream,
+            1 => {},
+            else => return error.InvalidStream,
+        }
+
+        return .{ .data = data, .pos = if (data[2] == 0) 4 else 3 };
+    }
+
+    pub fn next(it: *NalIterator) error{InvalidStream}!?[]const u8 {
+        // A NAL can't contain 00 00 01, so data ending with it ends with a start code followed by an empty NAL.
+        if (it.pos == it.data.len) return if (std.mem.endsWith(u8, it.data, &.{ 0, 0, 1 })) error.InvalidStream else null;
+
+        var search_pos = it.pos;
+        var start_code_len: u3 = 0;
+        while (true) {
+            const pos = std.mem.findScalarPos(u8, it.data, search_pos, 1) orelse {
+                search_pos = it.data.len;
+                break;
+            };
+
+            search_pos = pos + 1;
+            if (it.data[pos - 1] == 0 and it.data[pos - 2] == 0) {
+                start_code_len = if (it.data[pos - 3] == 0) 4 else 3;
+                break;
+            }
+        }
+
+        const nal_length = search_pos - it.pos - start_code_len;
+        if (nal_length == 0) return error.InvalidStream;
+        const nal = it.data[it.pos..][0..nal_length];
+        it.pos = search_pos;
+        return nal;
+    }
+};
+
+const testing = std.testing;
+
 test {
     std.testing.refAllDecls(@This());
     _ = @import("h264/sps.zig");
     _ = @import("h264/pps.zig");
     _ = @import("h264/poc_decoder.zig");
+}
+
+test "NalIterator: iterates over NAL units in a H.264 Annex B stream" {
+    const data = try std.Io.Dir.cwd().readFileAlloc(
+        testing.io,
+        "fixtures/h264/idr_au_eos.h264",
+        testing.allocator,
+        .unlimited,
+    );
+    defer testing.allocator.free(data);
+
+    const Expected = struct { nal_type: NalType, size: usize };
+    const expected = [_]Expected{
+        .{ .nal_type = .aud, .size = 2 },
+        .{ .nal_type = .sps, .size = 33 },
+        .{ .nal_type = .pps, .size = 5 },
+        .{ .nal_type = .sei, .size = 37 },
+        .{ .nal_type = .sei, .size = 781 },
+        .{ .nal_type = .sei, .size = 12 },
+        .{ .nal_type = .sei, .size = 5 },
+        .{ .nal_type = .sei, .size = 8 },
+        .{ .nal_type = .idr, .size = 551 },
+        .{ .nal_type = .idr, .size = 333 },
+        .{ .nal_type = .idr, .size = 302 },
+        .{ .nal_type = .idr, .size = 314 },
+        .{ .nal_type = .idr, .size = 674 },
+        .{ .nal_type = .idr, .size = 1119 },
+        .{ .nal_type = .filler_data, .size = 805 },
+        .{ .nal_type = .end_sequence, .size = 1 },
+        .{ .nal_type = .end_stream, .size = 1 },
+    };
+
+    var it = try NalIterator.init(data);
+    for (expected) |e| {
+        const nal_unit = (try it.next()).?;
+        try std.testing.expectEqual(e.nal_type, NalHeader.fromByte(nal_unit[0]).nal_type);
+        try std.testing.expectEqual(e.size, nal_unit.len);
+    }
+
+    try std.testing.expectEqual(null, try it.next());
 }
