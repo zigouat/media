@@ -25,6 +25,13 @@ pub const default_8x8_inter = [64]u8{
     27, 28, 28, 28, 28, 28, 30, 30, 30, 30, 32, 32, 32, 33, 33, 35,
 };
 
+pub const Error = error{ParseError} || std.Io.Reader.Error;
+
+// A.3.1 and A.3.2 with the largest MaxFS of Table A-1 (levels 6 to 6.2): PicWidthInMbs and FrameHeightInMbs are at most
+// Sqrt(MaxFS * 8) and PicWidthInMbs * FrameHeightInMbs at most MaxFS.
+const max_frame_size_in_mbs = 139264;
+const max_frame_dimension_in_mbs = 1055;
+
 pub const Flags = packed struct(u8) {
     separate_colour_plane_flag: bool = false,
     qpprime_y_zero_transform_bypass_flag: bool = false,
@@ -400,8 +407,6 @@ pub const Rect = struct {
     }
 };
 
-pub const Error = error{ParseError} || std.Io.Reader.Error;
-
 pub fn parse(data: []const u8) Error!Sps {
     var buffer: [16]u8 = undefined;
     var reader = ParameterSetReader.init(data, &buffer);
@@ -425,6 +430,10 @@ pub fn parse(data: []const u8) Error!Sps {
             if (sps.chroma_format_idc == .yuv444) sps.flags.separate_colour_plane_flag = try bit_reader.takeBit() == 1;
             sps.bit_depth_luma_minus8 = try bit_reader.takeExpGolomb(@TypeOf(sps.bit_depth_luma_minus8));
             sps.bit_depth_chroma_minus8 = try bit_reader.takeExpGolomb(@TypeOf(sps.bit_depth_chroma_minus8));
+            // Like FFmpeg, different luma and chroma bit depths are unsupported. The chroma bit depth is unused when
+            // ChromaArrayType is 0 (7.4.2.1.1 NOTE 4).
+            const chroma_array_type_is_0 = sps.chroma_format_idc == .monochrome or sps.flags.separate_colour_plane_flag;
+            if (!chroma_array_type_is_0 and sps.bit_depth_luma_minus8 != sps.bit_depth_chroma_minus8) return error.ParseError;
             sps.flags.qpprime_y_zero_transform_bypass_flag = try bit_reader.takeBit() == 1;
             sps.flags.seq_scaling_matrix_present_flag = try bit_reader.takeBit() == 1;
             if (sps.flags.seq_scaling_matrix_present_flag) {
@@ -454,16 +463,25 @@ pub fn parse(data: []const u8) Error!Sps {
 
     sps.max_num_ref_frames = try bit_reader.takeExpGolomb(@TypeOf(sps.max_num_ref_frames));
     sps.flags.gaps_in_frame_num_value_allowed_flag = try bit_reader.takeBit() == 1;
-    sps.pic_width_in_mbs_minus1 = try bit_reader.takeExpGolomb(@TypeOf(sps.pic_width_in_mbs_minus1));
-    sps.pic_height_in_map_units_minus1 = try bit_reader.takeExpGolomb(@TypeOf(sps.pic_height_in_map_units_minus1));
+    sps.pic_width_in_mbs_minus1 = try bit_reader.takeExpGolombInRange(u32, 0, max_frame_dimension_in_mbs - 1);
+    sps.pic_height_in_map_units_minus1 = try bit_reader.takeExpGolombInRange(u32, 0, max_frame_dimension_in_mbs - 1);
     sps.flags.frame_mbs_only_flag = try bit_reader.takeBit() == 1;
     if (!sps.flags.frame_mbs_only_flag) {
         sps.flags.mb_adaptive_frame_field_flag = try bit_reader.takeBit() == 1;
     }
+    const frame_height_in_mbs = sps.getCodedHeight() / 16;
+    if (frame_height_in_mbs > max_frame_dimension_in_mbs) return error.ParseError;
+    if ((sps.pic_width_in_mbs_minus1 + 1) * frame_height_in_mbs > max_frame_size_in_mbs) return error.ParseError;
     sps.flags.direct_8x8_inference_flag = try bit_reader.takeBit() == 1;
 
     if (try bit_reader.takeBit() == 1) {
         sps.frame_crop = try Rect.parse(&bit_reader);
+        // 7.4.2.1.1: the cropping rectangle keeps at least one sample in each direction.
+        const crop_units = sps.cropUnits();
+        const left: u64 = sps.frame_crop.left;
+        const top: u64 = sps.frame_crop.top;
+        if ((left + sps.frame_crop.right) * crop_units.x >= sps.getCodedWidth()) return error.ParseError;
+        if ((top + sps.frame_crop.bottom) * crop_units.y >= sps.getCodedHeight()) return error.ParseError;
     }
 
     if (try bit_reader.takeBit() == 1) { // vui_parameters_present_flag
@@ -496,6 +514,46 @@ pub fn maxDpbFrames(sps: *const Sps) u8 {
     return @intCast(@min(max_dpb_mbs / frame_size_in_mbs, 16));
 }
 
+/// Returns the display width of the frame in pixels.
+pub fn getWidth(sps: *const Sps) u32 {
+    return sps.getCodedWidth() - (sps.frame_crop.left + sps.frame_crop.right) * sps.cropUnits().x;
+}
+
+/// Returns the width of the coded frame in pixels, including any cropped area.
+pub fn getCodedWidth(sps: *const Sps) u32 {
+    return (sps.pic_width_in_mbs_minus1 + 1) * 16;
+}
+
+/// Returns the display height of the frame in pixels.
+pub fn getHeight(sps: *const Sps) u32 {
+    return sps.getCodedHeight() - (sps.frame_crop.top + sps.frame_crop.bottom) * sps.cropUnits().y;
+}
+
+/// Returns the height of the coded frame in pixels, including any cropped area.
+pub fn getCodedHeight(sps: *const Sps) u32 {
+    const field_factor: u32 = if (sps.flags.frame_mbs_only_flag) 1 else 2;
+    return field_factor * (sps.pic_height_in_map_units_minus1 + 1) * 16;
+}
+
+/// Returns the pixel offsets of the top-left corner of the cropped area relative to the top-left corner of the coded frame.
+pub fn getCropOffsets(sps: *const Sps) struct { x: u32, y: u32 } {
+    const crop_units = sps.cropUnits();
+    return .{ .x = sps.frame_crop.left * crop_units.x, .y = sps.frame_crop.top * crop_units.y };
+}
+
+/// Returns the size of a frame in bytes, excluding any cropped area.
+pub fn getFrameSize(sps: *const Sps) u32 {
+    const y_size = sps.getWidth() * sps.getHeight();
+    const bytes_per_sample: u32 = if (sps.bit_depth_luma_minus8 == 0) 1 else 2;
+    const size = switch (sps.chroma_format_idc) {
+        .monochrome => y_size,
+        .yuv420 => y_size + (y_size >> 1),
+        .yuv422 => y_size * 2,
+        .yuv444 => y_size * 3,
+    };
+    return size * bytes_per_sample;
+}
+
 // E.2.1: value of max_num_reorder_frames and max_dec_frame_buffering when bitstream_restriction_flag is 0.
 fn inferredMaxDecFrameBuffering(sps: *const Sps) u8 {
     const intra_profile = switch (@backingInt(sps.profile_idc)) {
@@ -506,23 +564,11 @@ fn inferredMaxDecFrameBuffering(sps: *const Sps) u8 {
     return sps.maxDpbFrames();
 }
 
-pub fn getWidth(self: *const Sps) u32 {
-    const chroma_array_type: h264.ChromaFormatIdc = if (!self.flags.separate_colour_plane_flag) self.chroma_format_idc else .monochrome;
-    const sub_width_c = self.chroma_format_idc.subWidthC();
-    const crop_unit_x = if (chroma_array_type == .monochrome) 1 else sub_width_c;
-    const width_offset = (self.frame_crop.left + self.frame_crop.right) * crop_unit_x;
-    return (self.pic_width_in_mbs_minus1 + 1) * 16 - width_offset;
-}
-
-pub fn getHeight(self: *const Sps) u32 {
-    const chroma_array_type: h264.ChromaFormatIdc = if (!self.flags.separate_colour_plane_flag) self.chroma_format_idc else .monochrome;
-    const field_factor: u8 = if (self.flags.frame_mbs_only_flag) 1 else 2;
-    const crop_unit_y = switch (chroma_array_type) {
-        .monochrome => field_factor,
-        else => self.chroma_format_idc.subHeightC() * field_factor,
-    };
-    const height_offset = (self.frame_crop.top + self.frame_crop.bottom) * crop_unit_y;
-    return (self.pic_height_in_map_units_minus1 + 1) * 16 * field_factor - height_offset;
+// 7-19 to 7-22
+fn cropUnits(sps: *const Sps) struct { x: u32, y: u32 } {
+    const field_factor: u32 = if (sps.flags.frame_mbs_only_flag) 1 else 2;
+    if (sps.flags.separate_colour_plane_flag or sps.chroma_format_idc == .monochrome) return .{ .x = 1, .y = field_factor };
+    return .{ .x = sps.chroma_format_idc.subWidthC(), .y = sps.chroma_format_idc.subHeightC() * field_factor };
 }
 
 const testing = std.testing;
@@ -585,6 +631,8 @@ test "parse valid SPS" {
 
     try testing.expectEqual(1280, sps.getWidth());
     try testing.expectEqual(720, sps.getHeight());
+    try testing.expectEqual(1280, sps.getCodedWidth());
+    try testing.expectEqual(720, sps.getCodedHeight());
 }
 
 // JVT conformance stream FRExt/HPCALQ_BRCM_B: seq_scaling_matrix_present_flag=1 with every
@@ -607,6 +655,8 @@ test "scaling lists absent use fall-back rule A" {
     try testing.expectEqual(1, sps.max_num_ref_frames);
     try testing.expectEqual(352, sps.getWidth());
     try testing.expectEqual(288, sps.getHeight());
+    try testing.expectEqual(352, sps.getCodedWidth());
+    try testing.expectEqual(288, sps.getCodedHeight());
 }
 
 // Hand-built SPS that sets every parsed field to a non-default value and exercises every branch:
@@ -688,6 +738,8 @@ test "parse SPS with every field" {
     try testing.expect(std.meta.eql(sps.frame_crop, Rect{ .left = 2, .right = 2, .top = 0, .bottom = 4 }));
     try testing.expectEqual(1916, sps.getWidth());
     try testing.expectEqual(1080, sps.getHeight());
+    try testing.expectEqual(1920, sps.getCodedWidth());
+    try testing.expectEqual(1088, sps.getCodedHeight());
 
     const vui = sps.vui_parameters.?;
     try testing.expectEqual(VuiParameters.VuiFlags{
@@ -815,4 +867,6 @@ test "parse with frame cropping" {
     try testing.expect(std.meta.eql(sps.frame_crop, .{ .left = 0, .right = 0, .top = 0, .bottom = 4 }));
     try testing.expectEqual(1920, sps.getWidth());
     try testing.expectEqual(1080, sps.getHeight());
+    try testing.expectEqual(1920, sps.getCodedWidth());
+    try testing.expectEqual(1088, sps.getCodedHeight());
 }
