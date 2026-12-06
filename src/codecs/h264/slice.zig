@@ -40,7 +40,7 @@ pub const Flags = packed struct(u16) {
 
 /// Struct describing Memory Management Control Operations (MMCO).
 ///
-/// Operation 5 is stored in `Flags.memory_management_control_operation_5` and not in the `Mmco` array.
+/// Operation 5 is also stored in `Flags.memory_management_control_operation_5`.
 pub const Mmco = packed struct(u32) {
     /// Operation is the MMCO operation, which can be one of the following:
     /// 1: mark a short-term picture as unused for reference
@@ -64,6 +64,7 @@ pub const Mmco = packed struct(u32) {
 
 pub const max_mmco_count = 66;
 
+nal_header: h264.NalHeader,
 // Below PicSizeInMbs (PicSizeInMbs / 2 in MBAFF frames).
 first_mb_in_slice: u32,
 slice_type: SliceType,
@@ -103,6 +104,7 @@ pub fn parse(nal: []const u8, pps: *const Pps, sps: *const Sps) Error!Slice {
     var bit_reader = BitReader.init(&reader.interface);
 
     var slice: Slice = undefined;
+    slice.nal_header = nal_header;
     slice.flags = .{};
     slice.first_mb_in_slice = try bit_reader.takeExpGolomb(u32);
 
@@ -254,10 +256,7 @@ fn parseDecRefPicMarking(slice: *Slice, bit_reader: *BitReader, sps: *const Sps,
             else => 0,
         };
 
-        if (operation == 5) {
-            slice.flags.memory_management_control_operation_5 = true;
-            continue;
-        }
+        if (operation == 5) slice.flags.memory_management_control_operation_5 = true;
 
         const value: u32 = if (operation <= 4) try bit_reader.takeExpGolomb(u32) else 0;
         if (value > max) return error.ParseError;
@@ -371,6 +370,7 @@ test "parse x264 slice headers" {
         .{
             .nal = &.{ 0x65, 0x88, 0x84, 0x00, 0x3B, 0xFF, 0xFE, 0xF7, 0x4E, 0xBF, 0x02, 0x9B, 0x54, 0xC2, 0x2A, 0x02 },
             .expected = .{
+                .nal_header = .{ .nal_type = .idr, .ref_idc = 3 },
                 .pic_parameter_set_id = 0,
                 .colour_plane_id = 0,
                 .delta_pic_order_cnt = .{ 0, 0 },
@@ -391,6 +391,7 @@ test "parse x264 slice headers" {
         .{
             .nal = &.{ 0x65, 0x01, 0x42, 0x22, 0x10, 0x00, 0xEF, 0xFE, 0xF7, 0x4E, 0xBF, 0x02, 0x9B, 0x54, 0xAF, 0xDD },
             .expected = .{
+                .nal_header = .{ .nal_type = .idr, .ref_idc = 3 },
                 .pic_parameter_set_id = 0,
                 .colour_plane_id = 0,
                 .delta_pic_order_cnt = .{ 0, 0 },
@@ -411,6 +412,7 @@ test "parse x264 slice headers" {
         .{
             .nal = &.{ 0x41, 0x9A, 0x24, 0x6C, 0x43, 0x7F, 0xFE, 0xA7, 0x84, 0x9C, 0xF8, 0x4A, 0x20, 0x0D, 0xEF, 0x02 },
             .expected = .{
+                .nal_header = .{ .nal_type = .non_idr, .ref_idc = 2 },
                 .pic_parameter_set_id = 0,
                 .colour_plane_id = 0,
                 .delta_pic_order_cnt = .{ 0, 0 },
@@ -431,6 +433,7 @@ test "parse x264 slice headers" {
         .{
             .nal = &.{ 0x41, 0x01, 0x42, 0x68, 0x91, 0xB1, 0x0D, 0xFF, 0xFE, 0xA7, 0x84, 0x03, 0xA5, 0xA8, 0xCD, 0x47 },
             .expected = .{
+                .nal_header = .{ .nal_type = .non_idr, .ref_idc = 2 },
                 .pic_parameter_set_id = 0,
                 .colour_plane_id = 0,
                 .delta_pic_order_cnt = .{ 0, 0 },
@@ -451,6 +454,7 @@ test "parse x264 slice headers" {
         .{
             .nal = &.{ 0x41, 0x9E, 0x42, 0x78, 0x85, 0xFF, 0x09, 0x77, 0xDD, 0xE0, 0x3B, 0x59, 0x2A, 0x50, 0xB7, 0x41 },
             .expected = .{
+                .nal_header = .{ .nal_type = .non_idr, .ref_idc = 2 },
                 .pic_parameter_set_id = 0,
                 .colour_plane_id = 0,
                 .delta_pic_order_cnt = .{ 0, 0 },
@@ -471,6 +475,7 @@ test "parse x264 slice headers" {
         .{
             .nal = &.{ 0x41, 0x01, 0x42, 0x79, 0x09, 0xE2, 0x17, 0xFF, 0x06, 0xC1, 0xFC, 0xF8, 0xDC, 0x24, 0x1B, 0xF1 },
             .expected = .{
+                .nal_header = .{ .nal_type = .non_idr, .ref_idc = 2 },
                 .pic_parameter_set_id = 0,
                 .colour_plane_id = 0,
                 .delta_pic_order_cnt = .{ 0, 0 },
@@ -491,6 +496,7 @@ test "parse x264 slice headers" {
         .{
             .nal = &.{ 0x41, 0x9A, 0x68, 0x35, 0x08, 0x2D, 0x13, 0x29, 0x81, 0x0C, 0xFF, 0xFE, 0x9E, 0x10, 0x00, 0x7A },
             .expected = .{
+                .nal_header = .{ .nal_type = .non_idr, .ref_idc = 2 },
                 .pic_parameter_set_id = 0,
                 .colour_plane_id = 0,
                 .delta_pic_order_cnt = .{ 0, 0 },
@@ -511,6 +517,7 @@ test "parse x264 slice headers" {
         .{
             .nal = &.{ 0x41, 0x01, 0x42, 0x69, 0xA0, 0xD4, 0x20, 0xB4, 0x4C, 0xA6, 0x04, 0x33, 0xFF, 0xFE, 0x9E, 0x10 },
             .expected = .{
+                .nal_header = .{ .nal_type = .non_idr, .ref_idc = 2 },
                 .pic_parameter_set_id = 0,
                 .colour_plane_id = 0,
                 .delta_pic_order_cnt = .{ 0, 0 },
@@ -538,6 +545,7 @@ test "parse x264 slice headers" {
         .{
             .nal = &.{ 0x65, 0x88, 0x82, 0x0B, 0x03, 0x3F, 0xF6, 0xF6, 0xEC, 0xBE, 0x05, 0x36, 0x14, 0xC8, 0x8C, 0xA7 },
             .expected = .{
+                .nal_header = .{ .nal_type = .idr, .ref_idc = 3 },
                 .pic_parameter_set_id = 0,
                 .colour_plane_id = 0,
                 .delta_pic_order_cnt = .{ 0, 0 },
@@ -558,6 +566,7 @@ test "parse x264 slice headers" {
         .{
             .nal = &.{ 0x41, 0x9A, 0x21, 0xDE, 0x42, 0xBF, 0xFE, 0xBD, 0x00, 0x15, 0x70, 0x1A, 0x27, 0x6C, 0xA0, 0xC4 },
             .expected = .{
+                .nal_header = .{ .nal_type = .non_idr, .ref_idc = 2 },
                 .pic_parameter_set_id = 0,
                 .colour_plane_id = 0,
                 .delta_pic_order_cnt = .{ 0, 0 },
@@ -578,6 +587,7 @@ test "parse x264 slice headers" {
         .{
             .nal = &.{ 0x41, 0x9E, 0x40, 0xDF, 0x88, 0x57, 0xFF, 0x01, 0x3C, 0xD7, 0x9E, 0xE3, 0xE4, 0x5D, 0x90, 0xA6 },
             .expected = .{
+                .nal_header = .{ .nal_type = .non_idr, .ref_idc = 2 },
                 .pic_parameter_set_id = 0,
                 .colour_plane_id = 0,
                 .delta_pic_order_cnt = .{ 0, 0 },
@@ -630,6 +640,7 @@ test "parse slice header with every field" {
     const slice = try Slice.parse(&.{ 0x01, 0x21, 0xF5, 0xF7, 0x7E, 0x73, 0x21, 0x50, 0xD5, 0x82, 0x08, 0x00, 0x02, 0x00, 0x00, 0x25, 0x49 }, &pps, &sps);
 
     try expectSlice(&.{
+        .nal_header = .{ .nal_type = .non_idr, .ref_idc = 0 },
         .first_mb_in_slice = 3,
         .slice_type = .b,
         .flags = .{
@@ -660,6 +671,7 @@ test "parse memory management control operations" {
     const slice = try Slice.parse(&.{ 0x41, 0x88, 0xA9, 0x54, 0x42, 0x34, 0xD9, 0x48, 0x77, 0xAF, 0xB6, 0xB6, 0xB6, 0xB6, 0x80 }, &pps, &sps);
 
     var expected: Slice = .{
+        .nal_header = .{ .nal_type = .non_idr, .ref_idc = 2 },
         .first_mb_in_slice = 0,
         .slice_type = .i,
         .flags = .{ .all_slices_same_type = true, .adaptive_ref_pic_marking_mode_flag = true },
