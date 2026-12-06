@@ -554,6 +554,16 @@ pub fn getFrameSize(sps: *const Sps) u32 {
     return size * bytes_per_sample;
 }
 
+/// Returns the maximum frame number for the given SPS.
+///
+/// The maximum frame number is 2^(log2_max_frame_num_minus4 + 4).
+pub fn getMaxFrameNum(sps: *const Sps) u32 {
+    const log2_max_frame_num: u5 = sps.log2_max_frame_num_minus4;
+    const log2_max_pic_num = log2_max_frame_num + 4;
+    const one: u32 = 1;
+    return one << log2_max_pic_num;
+}
+
 // E.2.1: value of max_num_reorder_frames and max_dec_frame_buffering when bitstream_restriction_flag is 0.
 fn inferredMaxDecFrameBuffering(sps: *const Sps) u8 {
     const intra_profile = switch (@backingInt(sps.profile_idc)) {

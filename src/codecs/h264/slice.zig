@@ -38,6 +38,32 @@ pub const Flags = packed struct(u16) {
     _pad: u7 = 0,
 };
 
+/// Struct describing Memory Management Control Operations (MMCO).
+///
+/// Operation 5 is stored in `Flags.memory_management_control_operation_5` and not in the `Mmco` array.
+pub const Mmco = packed struct(u32) {
+    /// Operation is the MMCO operation, which can be one of the following:
+    /// 1: mark a short-term picture as unused for reference
+    /// 2: mark a long-term picture as unused for reference
+    /// 3: mark a short-term picture as long-term
+    /// 4: set the maximum long-term frame index
+    /// 5: mark all pictures as unused for reference
+    /// 6: mark the current picture as long-term
+    op: u3,
+    /// The argument identifying the picture or limit the operation applies to, 0 for operation 6:
+    /// 1, 3: difference_of_pic_nums_minus1, the distance back from the current picture number to the short-term
+    ///       picture: picNumX = CurrPicNum - (difference_of_pic_nums_minus1 + 1) (8-39)
+    /// 2: long_term_pic_num, the LongTermPicNum of the long-term picture to mark as unused
+    /// 4: max_long_term_frame_idx_plus1, the new MaxLongTermFrameIdx plus 1; 0 means "no long-term frame indices"
+    value: u17,
+    /// The LongTermFrameIdx given to the picture by operation 3 (the short-term picture) and 6 (the current picture),
+    /// 0 for the other operations.
+    long_term_frame_idx: u4,
+    _pad: u8 = 0,
+};
+
+pub const max_mmco_count = 66;
+
 // Below PicSizeInMbs (PicSizeInMbs / 2 in MBAFF frames).
 first_mb_in_slice: u32,
 slice_type: SliceType,
@@ -54,6 +80,8 @@ redundant_pic_cnt: u7,
 // P, SP and B slices (l1: B only); the PPS defaults unless overridden. 0..15 for frames, 0..31 for fields.
 num_ref_idx_l0_active_minus1: u5,
 num_ref_idx_l1_active_minus1: u5,
+mmco: [max_mmco_count]Mmco,
+mmco_count: u7,
 
 pub const Error = error{ParseError} || std.Io.Reader.Error;
 
@@ -157,6 +185,9 @@ pub fn parse(nal: []const u8, pps: *const Pps, sps: *const Sps) Error!Slice {
 
     try slice.skipRefPicListModification(&bit_reader, sps);
     try slice.skipPredWeightTable(&bit_reader, sps, pps);
+
+    slice.mmco = undefined;
+    slice.mmco_count = 0;
     if (nal_header.ref_idc != 0) try slice.parseDecRefPicMarking(&bit_reader, sps, idr);
 
     return slice;
@@ -175,10 +206,7 @@ fn parseDecRefPicMarking(slice: *Slice, bit_reader: *BitReader, sps: *const Sps,
     if (!slice.flags.adaptive_ref_pic_marking_mode_flag) return;
 
     // Same bounds as in skipRefPicListModification; LongTermFrameIdx < max_num_ref_frames <= 16.
-    const log2_max_frame_num: u5 = sps.log2_max_frame_num_minus4;
-    const log2_max_pic_num = log2_max_frame_num + 4 + @intFromBool(slice.flags.field_pic_flag);
-    const one: u32 = 1;
-    const max_pic_num = one << log2_max_pic_num;
+    const max_pic_num = sps.getMaxFrameNum() << @intFromBool(slice.flags.field_pic_flag);
     const max_long_term_pic_num: u32 = if (slice.flags.field_pic_flag) 31 else 15;
 
     // Operations seen so far (Table 7-9). At most one 4, 5 and 6; no 5 together with 1..3 or after 6.
@@ -192,9 +220,11 @@ fn parseDecRefPicMarking(slice: *Slice, bit_reader: *BitReader, sps: *const Sps,
         // 6: mark the current picture as long-term.
         current_long_term: bool = false,
     } = .{};
+
     while (true) {
         const operation = try bit_reader.takeExpGolombInRange(u3, 0, 6);
         if (operation == 0) break;
+        if (slice.mmco_count >= max_mmco_count) return error.ParseError;
 
         switch (operation) {
             1, 2, 3 => {
@@ -223,10 +253,17 @@ fn parseDecRefPicMarking(slice: *Slice, bit_reader: *BitReader, sps: *const Sps,
             4 => sps.max_num_ref_frames,
             else => 0,
         };
-        if (operation <= 4 and try bit_reader.takeExpGolomb(u32) > max) return error.ParseError;
-        // long_term_frame_idx
-        if (operation == 3 or operation == 6) _ = try bit_reader.takeExpGolombInRange(u4, 0, 15);
-        if (operation == 5) slice.flags.memory_management_control_operation_5 = true;
+
+        if (operation == 5) {
+            slice.flags.memory_management_control_operation_5 = true;
+            continue;
+        }
+
+        const value: u32 = if (operation <= 4) try bit_reader.takeExpGolomb(u32) else 0;
+        if (value > max) return error.ParseError;
+        const long_term_frame_idx: u4 = if (operation == 3 or operation == 6) try bit_reader.takeExpGolombInRange(u4, 0, 15) else 0;
+        slice.mmco[slice.mmco_count] = .{ .op = operation, .value = @intCast(value), .long_term_frame_idx = long_term_frame_idx };
+        slice.mmco_count += 1;
     }
 }
 
@@ -268,10 +305,7 @@ fn skipRefPicListModification(slice: *const Slice, bit_reader: *BitReader, sps: 
 
     // MaxPicNum (7.4.3), at most 2^17. LongTermPicNum is at most 15 for frames and 31 for fields
     // (8-29..8-33, LongTermFrameIdx < max_num_ref_frames <= 16).
-    const log2_max_frame_num: u5 = sps.log2_max_frame_num_minus4;
-    const log2_max_pic_num = log2_max_frame_num + 4 + @intFromBool(slice.flags.field_pic_flag);
-    const one: u32 = 1;
-    const max_pic_num = one << log2_max_pic_num;
+    const max_pic_num = sps.getMaxFrameNum() << @intFromBool(slice.flags.field_pic_flag);
     const max_long_term_pic_num: u32 = if (slice.flags.field_pic_flag) 31 else 15;
 
     const num_ref_idx_active_minus1 = [2]u5{ slice.num_ref_idx_l0_active_minus1, slice.num_ref_idx_l1_active_minus1 };
@@ -318,6 +352,13 @@ fn nalHeader(nal: []const u8) Error!h264.NalHeader {
 
 const testing = std.testing;
 
+fn expectSlice(expected: *const Slice, actual: *const Slice) !void {
+    try testing.expectEqualSlices(Mmco, expected.mmco[0..expected.mmco_count], actual.mmco[0..actual.mmco_count]);
+    var actual_with_expected_mmco = actual.*;
+    actual_with_expected_mmco.mmco = expected.mmco;
+    try testing.expectEqualDeep(expected.*, actual_with_expected_mmco);
+}
+
 test "parse x264 slice headers" {
     const Case = struct { nal: []const u8, expected: Slice };
 
@@ -343,6 +384,8 @@ test "parse x264 slice headers" {
                 .delta_pic_order_cnt_bottom = 0,
                 .num_ref_idx_l0_active_minus1 = 0,
                 .num_ref_idx_l1_active_minus1 = 0,
+                .mmco_count = 0,
+                .mmco = undefined,
             },
         },
         .{
@@ -361,6 +404,8 @@ test "parse x264 slice headers" {
                 .delta_pic_order_cnt_bottom = 0,
                 .num_ref_idx_l0_active_minus1 = 0,
                 .num_ref_idx_l1_active_minus1 = 0,
+                .mmco_count = 0,
+                .mmco = undefined,
             },
         },
         .{
@@ -379,6 +424,8 @@ test "parse x264 slice headers" {
                 .delta_pic_order_cnt_bottom = 0,
                 .num_ref_idx_l0_active_minus1 = 0,
                 .num_ref_idx_l1_active_minus1 = 0,
+                .mmco_count = 0,
+                .mmco = undefined,
             },
         },
         .{
@@ -397,6 +444,8 @@ test "parse x264 slice headers" {
                 .delta_pic_order_cnt_bottom = 0,
                 .num_ref_idx_l0_active_minus1 = 0,
                 .num_ref_idx_l1_active_minus1 = 0,
+                .mmco_count = 0,
+                .mmco = undefined,
             },
         },
         .{
@@ -415,6 +464,8 @@ test "parse x264 slice headers" {
                 .delta_pic_order_cnt_bottom = 0,
                 .num_ref_idx_l0_active_minus1 = 0,
                 .num_ref_idx_l1_active_minus1 = 0,
+                .mmco_count = 0,
+                .mmco = undefined,
             },
         },
         .{
@@ -433,6 +484,8 @@ test "parse x264 slice headers" {
                 .delta_pic_order_cnt_bottom = 0,
                 .num_ref_idx_l0_active_minus1 = 0,
                 .num_ref_idx_l1_active_minus1 = 0,
+                .mmco_count = 0,
+                .mmco = undefined,
             },
         },
         .{
@@ -451,6 +504,8 @@ test "parse x264 slice headers" {
                 .delta_pic_order_cnt_bottom = 0,
                 .num_ref_idx_l0_active_minus1 = 3,
                 .num_ref_idx_l1_active_minus1 = 0,
+                .mmco_count = 0,
+                .mmco = undefined,
             },
         },
         .{
@@ -469,6 +524,8 @@ test "parse x264 slice headers" {
                 .delta_pic_order_cnt_bottom = 0,
                 .num_ref_idx_l0_active_minus1 = 3,
                 .num_ref_idx_l1_active_minus1 = 0,
+                .mmco_count = 0,
+                .mmco = undefined,
             },
         },
     };
@@ -494,6 +551,8 @@ test "parse x264 slice headers" {
                 .delta_pic_order_cnt_bottom = -1,
                 .num_ref_idx_l0_active_minus1 = 0,
                 .num_ref_idx_l1_active_minus1 = 0,
+                .mmco_count = 0,
+                .mmco = undefined,
             },
         },
         .{
@@ -512,6 +571,8 @@ test "parse x264 slice headers" {
                 .delta_pic_order_cnt_bottom = -1,
                 .num_ref_idx_l0_active_minus1 = 0,
                 .num_ref_idx_l1_active_minus1 = 0,
+                .mmco_count = 0,
+                .mmco = undefined,
             },
         },
         .{
@@ -530,17 +591,19 @@ test "parse x264 slice headers" {
                 .delta_pic_order_cnt_bottom = -1,
                 .num_ref_idx_l0_active_minus1 = 0,
                 .num_ref_idx_l1_active_minus1 = 0,
+                .mmco_count = 0,
+                .mmco = undefined,
             },
         },
     };
 
     for (cases) |case| {
         try testing.expectEqual(0, try Slice.getPpsId(case.nal));
-        try testing.expectEqualDeep(case.expected, try Slice.parse(case.nal, &pps, &sps));
+        try expectSlice(&case.expected, &try Slice.parse(case.nal, &pps, &sps));
     }
 
     for (interlaced_cases) |case| {
-        try testing.expectEqualDeep(case.expected, try Slice.parse(case.nal, &interlaced_pps, &interlaced_sps));
+        try expectSlice(&case.expected, &try Slice.parse(case.nal, &interlaced_pps, &interlaced_sps));
     }
 }
 
@@ -566,7 +629,7 @@ test "parse slice header with every field" {
     // l0 modifications: long_term_pic_num 31, then abs_diff_pic_num_minus1 2^17 - 1 (MaxPicNum - 1); l1: one with idc 1.
     const slice = try Slice.parse(&.{ 0x01, 0x21, 0xF5, 0xF7, 0x7E, 0x73, 0x21, 0x50, 0xD5, 0x82, 0x08, 0x00, 0x02, 0x00, 0x00, 0x25, 0x49 }, &pps, &sps);
 
-    try testing.expectEqualDeep(Slice{
+    try expectSlice(&.{
         .first_mb_in_slice = 3,
         .slice_type = .b,
         .flags = .{
@@ -585,7 +648,43 @@ test "parse slice header with every field" {
         .redundant_pic_cnt = 5,
         .num_ref_idx_l0_active_minus1 = 20,
         .num_ref_idx_l1_active_minus1 = 25,
-    }, slice);
+        .mmco = undefined,
+        .mmco_count = 0,
+    }, &slice);
+}
+
+// Checked against ffmpeg's trace_headers.
+test "parse memory management control operations" {
+    const sps = try Sps.parse(&.{ 0x64, 0x00, 0x0D, 0xAC, 0xD9, 0x41, 0x41, 0xFB, 0x01, 0x10, 0x00, 0x00, 0x03, 0x00, 0x10, 0x00, 0x00, 0x03, 0x03, 0x20, 0xF1, 0x42, 0x99, 0x60 });
+    const pps = try Pps.parse(&.{ 0xE9, 0x38, 0xF2, 0xC8, 0xB0 }, &sps);
+    const slice = try Slice.parse(&.{ 0x41, 0x88, 0xA9, 0x54, 0x42, 0x34, 0xD9, 0x48, 0x77, 0xAF, 0xB6, 0xB6, 0xB6, 0xB6, 0x80 }, &pps, &sps);
+
+    var expected: Slice = .{
+        .first_mb_in_slice = 0,
+        .slice_type = .i,
+        .flags = .{ .all_slices_same_type = true, .adaptive_ref_pic_marking_mode_flag = true },
+        .pic_parameter_set_id = 0,
+        .colour_plane_id = 0,
+        .frame_num = 5,
+        .idr_pic_id = 0,
+        .pic_order_cnt_lsb = 10,
+        .delta_pic_order_cnt_bottom = 0,
+        .delta_pic_order_cnt = .{ 0, 0 },
+        .redundant_pic_cnt = 0,
+        .num_ref_idx_l0_active_minus1 = 0,
+        .num_ref_idx_l1_active_minus1 = 0,
+        .mmco = undefined,
+        .mmco_count = 5,
+    };
+    expected.mmco[0..5].* = .{
+        .{ .op = 1, .value = 3, .long_term_frame_idx = 0 },
+        // difference_of_pic_nums_minus1 comes before long_term_frame_idx.
+        .{ .op = 3, .value = 2, .long_term_frame_idx = 1 },
+        .{ .op = 2, .value = 2, .long_term_frame_idx = 0 },
+        .{ .op = 4, .value = 3, .long_term_frame_idx = 0 },
+        .{ .op = 6, .value = 0, .long_term_frame_idx = 2 },
+    };
+    try expectSlice(&expected, &slice);
 }
 
 test "invalid slice headers" {
