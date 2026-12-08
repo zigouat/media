@@ -219,8 +219,6 @@ pub const VuiParameters = struct {
     max_bits_per_mb_denom: u5 = 1,
     log2_max_mv_length_horizontal: u4 = 15,
     log2_max_mv_length_vertical: u4 = 15,
-    max_num_reorder_frames: u8 = 0,
-    max_dec_frame_buffering: u8 = 0,
 
     pub const VuiFlags = packed struct(u16) {
         aspect_ratio_info_present_flag: bool = false,
@@ -273,75 +271,6 @@ pub const VuiParameters = struct {
             return hrd;
         }
     };
-
-    fn parse(reader: *BitReader) !VuiParameters {
-        var vui: VuiParameters = .{};
-        vui.flags.aspect_ratio_info_present_flag = try reader.takeBit() == 1;
-        if (vui.flags.aspect_ratio_info_present_flag) {
-            vui.aspect_ratio_idc = @fromBackingInt(try reader.takeBits(u8, 8));
-            if (vui.aspect_ratio_idc == .extended_sar) {
-                vui.sar_width = try reader.takeBits(u16, 16);
-                vui.sar_height = try reader.takeBits(u16, 16);
-            }
-        }
-
-        vui.flags.overscan_info_present_flag = try reader.takeBit() == 1;
-        if (vui.flags.overscan_info_present_flag) vui.flags.overscan_appropriate_flag = try reader.takeBit() == 1;
-        vui.flags.video_signal_type_present_flag = try reader.takeBit() == 1;
-        if (vui.flags.video_signal_type_present_flag) {
-            vui.video_format = @fromBackingInt(try reader.takeBits(u3, 3));
-            vui.flags.video_full_range_flag = try reader.takeBit() == 1;
-            vui.flags.colour_description_present_flag = try reader.takeBit() == 1;
-            if (vui.flags.colour_description_present_flag) {
-                vui.colour_primaries = @fromBackingInt(try reader.takeBits(u8, 8));
-                vui.transfer_characteristics = @fromBackingInt(try reader.takeBits(u8, 8));
-                vui.matrix_coefficients = @fromBackingInt(try reader.takeBits(u8, 8));
-            }
-        }
-
-        vui.flags.chroma_loc_info_present_flag = try reader.takeBit() == 1;
-        if (vui.flags.chroma_loc_info_present_flag) {
-            vui.chroma_sample_loc_type_top_field = try takeChromaSampleLocType(reader);
-            vui.chroma_sample_loc_type_bottom_field = try takeChromaSampleLocType(reader);
-        }
-
-        vui.flags.timing_info_present_flag = try reader.takeBit() == 1;
-        if (vui.flags.timing_info_present_flag) {
-            vui.num_units_in_tick = try reader.takeBits(u32, 32);
-            vui.time_scale = try reader.takeBits(u32, 32);
-            vui.flags.fixed_frame_rate_flag = try reader.takeBit() == 1;
-        }
-
-        vui.flags.nal_hrd_parameters_present_flag = try reader.takeBit() == 1;
-        if (vui.flags.nal_hrd_parameters_present_flag) vui.nal_hrd_parameters = try HrdParameters.parse(reader);
-        vui.flags.vcl_hrd_parameters_present_flag = try reader.takeBit() == 1;
-        if (vui.flags.vcl_hrd_parameters_present_flag) vui.vcl_hrd_parameters = try HrdParameters.parse(reader);
-        if (vui.flags.nal_hrd_parameters_present_flag or vui.flags.vcl_hrd_parameters_present_flag) {
-            vui.flags.low_delay_hrd_flag = try reader.takeBit() == 1;
-        } else {
-            vui.flags.low_delay_hrd_flag = !vui.flags.fixed_frame_rate_flag;
-        }
-        vui.flags.pic_struct_present_flag = try reader.takeBit() == 1;
-
-        vui.flags.bitstream_restriction_flag = try reader.takeBit() == 1;
-        if (vui.flags.bitstream_restriction_flag) {
-            vui.flags.motion_vectors_over_pic_boundaries_flag = try reader.takeBit() == 1;
-            vui.max_bytes_per_pic_denom = try reader.takeExpGolomb(u5);
-            vui.max_bits_per_mb_denom = try reader.takeExpGolomb(u5);
-            vui.log2_max_mv_length_horizontal = try reader.takeExpGolomb(u4);
-            vui.log2_max_mv_length_vertical = try reader.takeExpGolomb(u4);
-            vui.max_num_reorder_frames = try reader.takeExpGolomb(u8);
-            vui.max_dec_frame_buffering = try reader.takeExpGolomb(u8);
-        }
-
-        return vui;
-    }
-
-    fn takeChromaSampleLocType(reader: *BitReader) !u3 {
-        const value = try reader.takeExpGolomb(u32);
-        if (value > 5) return error.ParseError;
-        return @intCast(value);
-    }
 };
 
 profile_idc: h264.ProfileIdc,
@@ -361,6 +290,10 @@ max_num_ref_frames: u8,
 pic_width_in_mbs_minus1: u32,
 pic_height_in_map_units_minus1: u32,
 frame_crop: Rect = .zero,
+// `max_num_reorder_frames` and `max_dec_frame_buffering` are only present when `bitstream_restriction_flag` is 1.
+// When it is 0, the values are inferred from the SPS (E.2.1).
+max_num_reorder_frames: u8 = 0,
+max_dec_frame_buffering: u8 = 0,
 vui_parameters: ?VuiParameters = null,
 
 pub const PicOrderCntType1 = struct {
@@ -484,15 +417,12 @@ pub fn parse(data: []const u8) Error!Sps {
         if ((top + sps.frame_crop.bottom) * crop_units.y >= sps.getCodedHeight()) return error.ParseError;
     }
 
-    if (try bit_reader.takeBit() == 1) { // vui_parameters_present_flag
-        sps.vui_parameters = try VuiParameters.parse(&bit_reader);
-        const vui = &sps.vui_parameters.?;
-        if (!vui.flags.bitstream_restriction_flag) {
-            const inferred = sps.inferredMaxDecFrameBuffering();
-            vui.max_num_reorder_frames = inferred;
-            vui.max_dec_frame_buffering = inferred;
-        }
-    }
+    const inferred = sps.inferredMaxDecFrameBuffering();
+    sps.max_num_reorder_frames = inferred;
+    sps.max_dec_frame_buffering = inferred;
+
+    // vui_parameters_present_flag
+    if (try bit_reader.takeBit() == 1) try sps.parseVuiParameters(&bit_reader);
 
     return sps;
 }
@@ -562,6 +492,74 @@ pub fn getMaxFrameNum(sps: *const Sps) u32 {
     const log2_max_pic_num = log2_max_frame_num + 4;
     const one: u32 = 1;
     return one << log2_max_pic_num;
+}
+
+fn parseVuiParameters(sps: *Sps, reader: *BitReader) !void {
+    sps.vui_parameters = .{};
+    const vui = &sps.vui_parameters.?;
+    vui.flags.aspect_ratio_info_present_flag = try reader.takeBit() == 1;
+    if (vui.flags.aspect_ratio_info_present_flag) {
+        vui.aspect_ratio_idc = @fromBackingInt(try reader.takeBits(u8, 8));
+        if (vui.aspect_ratio_idc == .extended_sar) {
+            vui.sar_width = try reader.takeBits(u16, 16);
+            vui.sar_height = try reader.takeBits(u16, 16);
+        }
+    }
+
+    vui.flags.overscan_info_present_flag = try reader.takeBit() == 1;
+    if (vui.flags.overscan_info_present_flag) vui.flags.overscan_appropriate_flag = try reader.takeBit() == 1;
+    vui.flags.video_signal_type_present_flag = try reader.takeBit() == 1;
+    if (vui.flags.video_signal_type_present_flag) {
+        vui.video_format = @fromBackingInt(try reader.takeBits(u3, 3));
+        vui.flags.video_full_range_flag = try reader.takeBit() == 1;
+        vui.flags.colour_description_present_flag = try reader.takeBit() == 1;
+        if (vui.flags.colour_description_present_flag) {
+            vui.colour_primaries = @fromBackingInt(try reader.takeBits(u8, 8));
+            vui.transfer_characteristics = @fromBackingInt(try reader.takeBits(u8, 8));
+            vui.matrix_coefficients = @fromBackingInt(try reader.takeBits(u8, 8));
+        }
+    }
+
+    vui.flags.chroma_loc_info_present_flag = try reader.takeBit() == 1;
+    if (vui.flags.chroma_loc_info_present_flag) {
+        vui.chroma_sample_loc_type_top_field = try takeChromaSampleLocType(reader);
+        vui.chroma_sample_loc_type_bottom_field = try takeChromaSampleLocType(reader);
+    }
+
+    vui.flags.timing_info_present_flag = try reader.takeBit() == 1;
+    if (vui.flags.timing_info_present_flag) {
+        vui.num_units_in_tick = try reader.takeBits(u32, 32);
+        vui.time_scale = try reader.takeBits(u32, 32);
+        vui.flags.fixed_frame_rate_flag = try reader.takeBit() == 1;
+    }
+
+    vui.flags.nal_hrd_parameters_present_flag = try reader.takeBit() == 1;
+    if (vui.flags.nal_hrd_parameters_present_flag) vui.nal_hrd_parameters = try VuiParameters.HrdParameters.parse(reader);
+    vui.flags.vcl_hrd_parameters_present_flag = try reader.takeBit() == 1;
+    if (vui.flags.vcl_hrd_parameters_present_flag) vui.vcl_hrd_parameters = try VuiParameters.HrdParameters.parse(reader);
+    if (vui.flags.nal_hrd_parameters_present_flag or vui.flags.vcl_hrd_parameters_present_flag) {
+        vui.flags.low_delay_hrd_flag = try reader.takeBit() == 1;
+    } else {
+        vui.flags.low_delay_hrd_flag = !vui.flags.fixed_frame_rate_flag;
+    }
+    vui.flags.pic_struct_present_flag = try reader.takeBit() == 1;
+
+    vui.flags.bitstream_restriction_flag = try reader.takeBit() == 1;
+    if (vui.flags.bitstream_restriction_flag) {
+        vui.flags.motion_vectors_over_pic_boundaries_flag = try reader.takeBit() == 1;
+        vui.max_bytes_per_pic_denom = try reader.takeExpGolomb(u5);
+        vui.max_bits_per_mb_denom = try reader.takeExpGolomb(u5);
+        vui.log2_max_mv_length_horizontal = try reader.takeExpGolomb(u4);
+        vui.log2_max_mv_length_vertical = try reader.takeExpGolomb(u4);
+        sps.max_num_reorder_frames = try reader.takeExpGolomb(u8);
+        sps.max_dec_frame_buffering = try reader.takeExpGolomb(u8);
+    }
+}
+
+fn takeChromaSampleLocType(reader: *BitReader) !u3 {
+    const value = try reader.takeExpGolomb(u32);
+    if (value > 5) return error.ParseError;
+    return @intCast(value);
 }
 
 // E.2.1: value of max_num_reorder_frames and max_dec_frame_buffering when bitstream_restriction_flag is 0.
@@ -635,8 +633,8 @@ test "parse valid SPS" {
     try testing.expectEqual(0, vui.max_bits_per_mb_denom);
     try testing.expectEqual(11, vui.log2_max_mv_length_horizontal);
     try testing.expectEqual(11, vui.log2_max_mv_length_vertical);
-    try testing.expectEqual(2, vui.max_num_reorder_frames);
-    try testing.expectEqual(4, vui.max_dec_frame_buffering);
+    try testing.expectEqual(2, sps.max_num_reorder_frames);
+    try testing.expectEqual(4, sps.max_dec_frame_buffering);
     try testing.expectEqual(VuiParameters.HrdParameters{}, vui.nal_hrd_parameters);
 
     try testing.expectEqual(1280, sps.getWidth());
@@ -810,8 +808,8 @@ test "parse SPS with every field" {
     try testing.expectEqual(1, vui.max_bits_per_mb_denom);
     try testing.expectEqual(15, vui.log2_max_mv_length_horizontal);
     try testing.expectEqual(14, vui.log2_max_mv_length_vertical);
-    try testing.expectEqual(3, vui.max_num_reorder_frames);
-    try testing.expectEqual(5, vui.max_dec_frame_buffering);
+    try testing.expectEqual(3, sps.max_num_reorder_frames);
+    try testing.expectEqual(5, sps.max_dec_frame_buffering);
 }
 
 // Hand-built SPSs with VUI but no bitstream restriction, checked against ffmpeg's trace_headers.
@@ -819,20 +817,20 @@ test "infer max_dec_frame_buffering when bitstream restriction is absent" {
     // Baseline, level 3.1, 1280x720: 18000 / (80 * 45) = 5.
     const level_31 = try Sps.parse(&.{ 0x42, 0x00, 0x1F, 0xDA, 0x01, 0x40, 0x16, 0xE8, 0x02 });
     try testing.expectEqual(5, level_31.maxDpbFrames());
-    try testing.expectEqual(5, level_31.vui_parameters.?.max_num_reorder_frames);
-    try testing.expectEqual(5, level_31.vui_parameters.?.max_dec_frame_buffering);
+    try testing.expectEqual(5, level_31.max_num_reorder_frames);
+    try testing.expectEqual(5, level_31.max_dec_frame_buffering);
 
     // Baseline, level_idc 11 with constraint_set3_flag (level 1b), 176x144: 396 / (11 * 9) = 4.
     const level_1b = try Sps.parse(&.{ 0x42, 0x10, 0x0B, 0xDA, 0x0B, 0x13, 0xA0, 0x08 });
     try testing.expectEqual(4, level_1b.maxDpbFrames());
-    try testing.expectEqual(4, level_1b.vui_parameters.?.max_dec_frame_buffering);
+    try testing.expectEqual(4, level_1b.max_dec_frame_buffering);
 
     // High with constraint_set3_flag, level 4, 1920x1088 interlaced: 32768 / (120 * 34 * 2) = 4,
     // but intra profiles infer 0.
     const intra = try Sps.parse(&.{ 0x64, 0x10, 0x28, 0xAC, 0xB4, 0x03, 0xC0, 0x22, 0x28, 0x02 });
     try testing.expectEqual(4, intra.maxDpbFrames());
-    try testing.expectEqual(0, intra.vui_parameters.?.max_num_reorder_frames);
-    try testing.expectEqual(0, intra.vui_parameters.?.max_dec_frame_buffering);
+    try testing.expectEqual(0, intra.max_num_reorder_frames);
+    try testing.expectEqual(0, intra.max_dec_frame_buffering);
 }
 
 test "log2_max_pic_order_cnt_lsb_minus4 range" {

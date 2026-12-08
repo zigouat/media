@@ -21,17 +21,17 @@ pub const init: PocDecoder = .{
 };
 
 // Fields only have one of the two counts; the other is returned as 0.
-pub fn next(poc_decoder: *PocDecoder, nal_header: NalHeader, sps: *const Sps, slice: *const Slice) [2]i32 {
+pub fn next(poc_decoder: *PocDecoder, sps: *const Sps, slice: *const Slice) [2]i32 {
     return switch (sps.pic_order_cnt_type) {
-        0 => poc_decoder.calculatePocForCntType0(nal_header, sps, slice),
-        1 => poc_decoder.calculatePocForCntType1(nal_header, sps, slice),
-        2 => poc_decoder.calculatePocForCntType2(nal_header, sps, slice),
+        0 => poc_decoder.calculatePocForCntType0(sps, slice),
+        1 => poc_decoder.calculatePocForCntType1(sps, slice),
+        2 => poc_decoder.calculatePocForCntType2(sps, slice),
         else => unreachable,
     };
 }
 
-fn calculatePocForCntType0(poc_decoder: *PocDecoder, nal_header: NalHeader, sps: *const Sps, slice: *const Slice) [2]i32 {
-    if (nal_header.nal_type == .idr) {
+fn calculatePocForCntType0(poc_decoder: *PocDecoder, sps: *const Sps, slice: *const Slice) [2]i32 {
+    if (slice.nal_header.nal_type == .idr) {
         poc_decoder.prev_pic_order_cnt_lsb = 0;
         poc_decoder.prev_pic_order_cnt_msb = 0;
     }
@@ -58,7 +58,7 @@ fn calculatePocForCntType0(poc_decoder: *PocDecoder, nal_header: NalHeader, sps:
     else
         .{ 0, field_order_cnt };
 
-    if (nal_header.ref_idc != 0) {
+    if (slice.nal_header.ref_idc != 0) {
         if (slice.flags.memory_management_control_operation_5) {
             // After mmco5 the top count becomes TopFieldOrderCnt - tempPicOrderCnt; 0 for a bottom field.
             const temp_pic_order_cnt = picOrderCnt(slice, poc);
@@ -73,13 +73,13 @@ fn calculatePocForCntType0(poc_decoder: *PocDecoder, nal_header: NalHeader, sps:
     return poc;
 }
 
-fn calculatePocForCntType1(poc_decoder: *PocDecoder, nal_header: NalHeader, sps: *const Sps, slice: *const Slice) [2]i32 {
+fn calculatePocForCntType1(poc_decoder: *PocDecoder, sps: *const Sps, slice: *const Slice) [2]i32 {
     const pic_order = &sps.pic_order_cnt_type1;
     const one: u17 = 1;
     const log2_max_frame_num_minus4: u5 = sps.log2_max_frame_num_minus4;
     const max_frame_num = one << (log2_max_frame_num_minus4 + 4);
 
-    const frame_num_offset = if (nal_header.nal_type == .idr)
+    const frame_num_offset = if (slice.nal_header.nal_type == .idr)
         0
     else if (poc_decoder.prev_frame_num > slice.frame_num)
         poc_decoder.prev_frame_num_offset +% max_frame_num
@@ -87,7 +87,7 @@ fn calculatePocForCntType1(poc_decoder: *PocDecoder, nal_header: NalHeader, sps:
         poc_decoder.prev_frame_num_offset;
 
     var abs_frame_num: i32 = if (pic_order.num_ref_frames_in_pic_order_cnt_cycle != 0) frame_num_offset +% slice.frame_num else 0;
-    if (nal_header.ref_idc == 0 and abs_frame_num > 0) abs_frame_num -= 1;
+    if (slice.nal_header.ref_idc == 0 and abs_frame_num > 0) abs_frame_num -= 1;
 
     const pic_order_cnt_cycle_cnt: i32 = if (abs_frame_num > 0) @divTrunc(abs_frame_num - 1, pic_order.num_ref_frames_in_pic_order_cnt_cycle) else 0;
     const frame_num_in_pic_order_cnt_cycle: i32 = if (abs_frame_num > 0) @rem(abs_frame_num - 1, pic_order.num_ref_frames_in_pic_order_cnt_cycle) else 0;
@@ -98,7 +98,7 @@ fn calculatePocForCntType1(poc_decoder: *PocDecoder, nal_header: NalHeader, sps:
         for (0..@intCast(frame_num_in_pic_order_cnt_cycle + 1)) |i| expected_pic_order_cnt +%= pic_order.offset_for_ref_frame[i];
     }
 
-    if (nal_header.ref_idc == 0) expected_pic_order_cnt = expected_pic_order_cnt +% pic_order.offset_for_non_ref_pic;
+    if (slice.nal_header.ref_idc == 0) expected_pic_order_cnt = expected_pic_order_cnt +% pic_order.offset_for_non_ref_pic;
 
     if (slice.flags.memory_management_control_operation_5) {
         poc_decoder.prev_frame_num = 0;
@@ -121,19 +121,19 @@ fn calculatePocForCntType1(poc_decoder: *PocDecoder, nal_header: NalHeader, sps:
     }
 }
 
-fn calculatePocForCntType2(poc_decoder: *PocDecoder, nal_header: NalHeader, sps: *const Sps, slice: *const Slice) [2]i32 {
+fn calculatePocForCntType2(poc_decoder: *PocDecoder, sps: *const Sps, slice: *const Slice) [2]i32 {
     const max_frame_num = @as(u17, 1) << (@as(u5, sps.log2_max_frame_num_minus4) + 4);
 
-    const frame_num_offset: i32 = if (nal_header.nal_type == .idr)
+    const frame_num_offset: i32 = if (slice.nal_header.nal_type == .idr)
         0
     else if (poc_decoder.prev_frame_num > slice.frame_num)
         poc_decoder.prev_frame_num_offset +% max_frame_num
     else
         poc_decoder.prev_frame_num_offset;
 
-    const temp_pic_order_cnt: i32 = if (nal_header.nal_type == .idr)
+    const temp_pic_order_cnt: i32 = if (slice.nal_header.nal_type == .idr)
         0
-    else if (nal_header.ref_idc == 0)
+    else if (slice.nal_header.ref_idc == 0)
         2 *% (frame_num_offset +% slice.frame_num) -% 1
     else
         2 *% (frame_num_offset +% slice.frame_num);
@@ -193,7 +193,8 @@ fn expectPocs(sps: *const Sps, pictures: []const TestPicture) !void {
         slice.pic_order_cnt_lsb = picture.pic_order_cnt_lsb;
         slice.delta_pic_order_cnt_bottom = picture.delta_pic_order_cnt_bottom;
         slice.delta_pic_order_cnt = .{ picture.delta_pic_order_cnt_0, 0 };
-        try std.testing.expectEqual(picture.poc, poc_decoder.next(NalHeader.fromByte(picture.header), sps, &slice));
+        slice.nal_header = NalHeader.fromByte(picture.header);
+        try std.testing.expectEqual(picture.poc, poc_decoder.next(sps, &slice));
     }
 }
 
@@ -258,7 +259,7 @@ test "poc type 0 from x264 with lsb wrap-around" {
     var poc_decoder: PocDecoder = .init;
     for (cases) |case| {
         const slice = try Slice.parse(case.nal, &pps, &sps);
-        const poc = poc_decoder.next(NalHeader.fromByte(case.nal[0]), &sps, &slice);
+        const poc = poc_decoder.next(&sps, &slice);
         try std.testing.expectEqual([2]i32{ case.poc, case.poc }, poc);
     }
 }
@@ -387,7 +388,7 @@ test "poc type 2 from x264 with frame_num wrap-around" {
     var poc_decoder: PocDecoder = .init;
     for (cases) |case| {
         const slice = try Slice.parse(case.nal, &pps, &sps);
-        const poc = poc_decoder.next(NalHeader.fromByte(case.nal[0]), &sps, &slice);
+        const poc = poc_decoder.next(&sps, &slice);
         try std.testing.expectEqual([2]i32{ case.poc, case.poc }, poc);
     }
 }
