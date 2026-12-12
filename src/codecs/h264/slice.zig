@@ -340,6 +340,7 @@ fn checkFirstMbInSlice(slice: *const Slice, sps: *const Sps) Error!void {
     const max_first_mb = if (mbaff_frame) pic_size_in_mbs / 2 else pic_size_in_mbs;
     if (slice.first_mb_in_slice >= max_first_mb) return error.ParseError;
 }
+
 // Only slices without partitioning (7.3.2.8); data partitions (types 2-4) are Extended profile only.
 fn nalHeader(nal: []const u8) Error!h264.NalHeader {
     if (nal.len == 0) return error.EndOfStream;
@@ -356,6 +357,20 @@ fn expectSlice(expected: *const Slice, actual: *const Slice) !void {
     var actual_with_expected_mmco = actual.*;
     actual_with_expected_mmco.mmco = expected.mmco;
     try testing.expectEqualDeep(expected.*, actual_with_expected_mmco);
+}
+
+fn everyFieldParameterSets() !struct { Sps, Pps } {
+    var sps = try Sps.parse(&.{ 0x64, 0x00, 0x0D, 0xAC, 0xD9, 0x41, 0x41, 0xFB, 0x01, 0x10, 0x00, 0x00, 0x03, 0x00, 0x10, 0x00, 0x00, 0x03, 0x03, 0x20, 0xF1, 0x42, 0x99, 0x60 });
+    sps.flags.separate_colour_plane_flag = true;
+    sps.flags.frame_mbs_only_flag = false;
+    sps.flags.mb_adaptive_frame_field_flag = true;
+    sps.flags.delta_pic_order_always_zero_flag = false;
+    sps.log2_max_frame_num_minus4 = 12;
+    sps.pic_order_cnt_type = 1;
+    var pps = try Pps.parse(&.{ 0xE9, 0x38, 0xF2, 0xC8, 0xB0 }, &sps);
+    pps.flags.redundant_pic_cnt_present_flag = true;
+    pps.flags.bottom_field_pic_order_in_frame_present_flag = true;
+    return .{ sps, pps };
 }
 
 test "parse x264 slice headers" {
@@ -615,20 +630,6 @@ test "parse x264 slice headers" {
     for (interlaced_cases) |case| {
         try expectSlice(&case.expected, &try Slice.parse(case.nal, &interlaced_pps, &interlaced_sps));
     }
-}
-
-fn everyFieldParameterSets() !struct { Sps, Pps } {
-    var sps = try Sps.parse(&.{ 0x64, 0x00, 0x0D, 0xAC, 0xD9, 0x41, 0x41, 0xFB, 0x01, 0x10, 0x00, 0x00, 0x03, 0x00, 0x10, 0x00, 0x00, 0x03, 0x03, 0x20, 0xF1, 0x42, 0x99, 0x60 });
-    sps.flags.separate_colour_plane_flag = true;
-    sps.flags.frame_mbs_only_flag = false;
-    sps.flags.mb_adaptive_frame_field_flag = true;
-    sps.flags.delta_pic_order_always_zero_flag = false;
-    sps.log2_max_frame_num_minus4 = 12;
-    sps.pic_order_cnt_type = 1;
-    var pps = try Pps.parse(&.{ 0xE9, 0x38, 0xF2, 0xC8, 0xB0 }, &sps);
-    pps.flags.redundant_pic_cnt_present_flag = true;
-    pps.flags.bottom_field_pic_order_in_frame_present_flag = true;
-    return .{ sps, pps };
 }
 
 test "parse slice header with every field" {
