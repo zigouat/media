@@ -548,4 +548,5 @@ test {
     _ = @import("h264/pps.zig");
     _ = @import("h264/poc_decoder.zig");
     _ = @import("h264/nal_iterator.zig");
+    _ = @import("h264/reader.zig");
 }

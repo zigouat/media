@@ -345,7 +345,7 @@ fn checkFirstMbInSlice(slice: *const Slice, sps: *const Sps) Error!void {
 fn nalHeader(nal: []const u8) Error!h264.NalHeader {
     if (nal.len == 0) return error.EndOfStream;
     const header = h264.NalHeader.fromByte(nal[0]);
-    if (header.nal_type != .non_idr and header.nal_type != .idr) return error.ParseError;
+    if (header.nal_type != .non_idr and header.nal_type != .idr and header.nal_type != .part_a) return error.ParseError;
     if (header.nal_type == .idr and header.ref_idc == 0) return error.ParseError;
     return header;
 }
@@ -711,8 +711,6 @@ test "invalid slice headers" {
         &.{ 0x41, 0x8B, 0xC0 },
         // P slice in an IDR
         &.{ 0x65, 0x9B },
-        // data partition A
-        &.{ 0x42, 0x9B },
         // colour_plane_id 3
         &.{ 0x41, 0x88, 0xE0, 0x00, 0x08 },
         // num_ref_idx_l0_active_minus1 16 in a frame
