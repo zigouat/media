@@ -1,11 +1,8 @@
 const std = @import("std");
 const h264 = @import("../h264.zig");
-const Packet = @import("../../media.zig").Packet;
 
 const H264Reader = @This();
 const Io = std.Io;
-
-const start_code = [_]u8{ 0, 0, 0, 1 };
 
 pub const Error = error{
     /// A slice refers to a PPS, or a PPS to an SPS, that was not received yet.
@@ -22,12 +19,45 @@ pub const Error = error{
     BufferTooSmall,
 } || h264.NalIterator.Error || std.mem.Allocator.Error;
 
+const PictureKey = packed struct(u156) {
+    delta_pic_order_cnt_bottom: i32,
+    delta_pic_order_cnt_0: i32,
+    delta_pic_order_cnt_1: i32,
+    frame_num: u16,
+    idr_pic_id: u16,
+    pic_order_cnt_lsb: u16,
+    pic_parameter_set_id: u8,
+    field_pic: bool,
+    bottom_field: bool,
+    is_reference: bool,
+    is_idr: bool,
+
+    const init: PictureKey = @fromBackingInt(0);
+
+    fn fromSlice(slice: *const h264.Slice) PictureKey {
+        return .{
+            .delta_pic_order_cnt_bottom = slice.delta_pic_order_cnt_bottom,
+            .delta_pic_order_cnt_0 = slice.delta_pic_order_cnt[0],
+            .delta_pic_order_cnt_1 = slice.delta_pic_order_cnt[1],
+            .frame_num = slice.frame_num,
+            .idr_pic_id = slice.idr_pic_id,
+            .pic_order_cnt_lsb = slice.pic_order_cnt_lsb,
+            .pic_parameter_set_id = slice.pic_parameter_set_id,
+            .field_pic = slice.flags.field_pic_flag,
+            .bottom_field = slice.flags.bottom_field_flag,
+            .is_reference = slice.nal_header.ref_idc != 0,
+            .is_idr = slice.nal_header.nal_type == .idr,
+        };
+    }
+};
+
 nal_it: h264.NalIterator,
 nal: Io.Writer.Allocating, // holds the current nal unit data
 nal_bytes: []const u8,
 
 last_nal: h264.NalHeader,
-last_primary_slice: ?h264.Slice,
+have_primary_slice: bool,
+last_primary: PictureKey,
 sps: [32][]u8,
 pps: [256][]u8,
 active_sps: ?h264.Sps,
@@ -47,7 +77,8 @@ pub fn init(allocator: std.mem.Allocator, reader: *Io.Reader) !H264Reader {
         .pps = @splat(&.{}),
         .active_sps = null,
         .active_pps = null,
-        .last_primary_slice = null,
+        .have_primary_slice = false,
+        .last_primary = .init,
         .write_offset = 0,
     };
 }
@@ -69,10 +100,12 @@ pub fn next(reader: *H264Reader, au_buffer: []u8) Error!?[]const u8 {
     const allocator = reader.nal.allocator;
     var w: Io.Writer = .fixed(au_buffer);
     w.advance(reader.write_offset);
-    try reader.writeAndClear(&w, reader.nal_bytes);
+    if (try reader.writeAndClear(&w, reader.nal_bytes)) {
+        reader.reset();
+        return w.buffered();
+    }
 
     var refresh_parameter_sets = true;
-    var have_primary_slice = reader.last_primary_slice != null;
     while (true) {
         const nal = try reader.nextNal();
         if (nal.len == 0) {
@@ -113,36 +146,36 @@ pub fn next(reader: *H264Reader, au_buffer: []u8) Error!?[]const u8 {
 
         const new_access_unit = switch (@backingInt(nal_header.nal_type)) {
             6...9, 14...18 => blk: {
-                if (nal_header.nal_type == .aud and !have_primary_slice and w.buffered().len != 0)
+                if (nal_header.nal_type == .aud and !reader.have_primary_slice and w.buffered().len != 0)
                     return error.UnexpectedNalUnit;
-                reader.last_primary_slice = null;
-                break :blk have_primary_slice;
+                const new = reader.have_primary_slice;
+                reader.have_primary_slice = false;
+                break :blk new;
             },
             1, 2, 5 => blk: {
-                const redundant = slice.?.redundant_pic_cnt > 0;
-                if (redundant and !have_primary_slice) return error.UnexpectedNalUnit;
+                if (slice.?.redundant_pic_cnt > 0) {
+                    if (!reader.have_primary_slice) return error.UnexpectedNalUnit;
+                    break :blk false;
+                }
 
-                if (!redundant) have_primary_slice = true;
-                if (reader.last_primary_slice == null or redundant) break :blk false;
-                if (last_nal_type == .end_sequence or differentPrimarySlices(&slice.?, &reader.last_primary_slice.?)) break :blk true;
-                break :blk false;
+                const key: PictureKey = .fromSlice(&slice.?);
+                const new = reader.have_primary_slice and
+                    (last_nal_type == .end_sequence or key != reader.last_primary);
+                reader.have_primary_slice = true;
+                reader.last_primary = key;
+                break :blk new;
             },
             else => false,
         };
 
         reader.last_nal = nal_header;
-        if (slice) |*s| if (s.redundant_pic_cnt == 0) {
-            reader.last_primary_slice = slice;
-        };
 
         if (new_access_unit) {
             reader.write_offset = 0;
             return w.buffered();
         }
 
-        try reader.writeAndClear(&w, nal);
-
-        if (nal_header.nal_type == .end_stream) {
+        if (try reader.writeAndClear(&w, nal)) {
             reader.reset();
             return w.buffered();
         }
@@ -157,7 +190,8 @@ fn reset(reader: *H264Reader) void {
     reader.pps = @splat(&.{});
     reader.active_sps = null;
     reader.active_pps = null;
-    reader.last_primary_slice = null;
+    reader.have_primary_slice = false;
+    reader.last_primary = .init;
     reader.last_nal = .fromByte(0);
     reader.write_offset = 0;
 }
@@ -179,14 +213,15 @@ fn nextNal(reader: *H264Reader) ![]const u8 {
     return reader.nal_bytes;
 }
 
-fn writeAndClear(r: *H264Reader, w: *Io.Writer, nal: []const u8) !void {
-    if (nal.len == 0) return;
-    if (w.buffer.len - w.end < start_code.len + nal.len) return error.BufferTooSmall;
-    w.writeAll(&start_code) catch unreachable;
+fn writeAndClear(r: *H264Reader, w: *Io.Writer, nal: []const u8) !bool {
+    if (nal.len == 0) return false;
+    if (w.buffer.len - w.end < h264.annexb_start_code.len + nal.len) return error.BufferTooSmall;
+    w.writeAll(&h264.annexb_start_code) catch unreachable;
     w.writeAll(nal) catch unreachable;
     r.write_offset = w.end;
     r.nal.clearRetainingCapacity();
     r.nal_bytes = &.{};
+    return h264.NalHeader.fromByte(nal[0]).nal_type == .end_stream;
 }
 
 fn activateParameterSets(reader: *H264Reader, nal: []const u8) !void {
@@ -201,20 +236,6 @@ fn activateParameterSets(reader: *H264Reader, nal: []const u8) !void {
         }
         reader.active_pps = h264.Pps.parse(reader.pps[pps_id], &reader.active_sps.?) catch return error.ParseError;
     }
-}
-
-fn differentPrimarySlices(a: *const h264.Slice, b: *const h264.Slice) bool {
-    return a.frame_num != b.frame_num or
-        a.pic_parameter_set_id != b.pic_parameter_set_id or
-        a.flags.bottom_field_flag != b.flags.bottom_field_flag or
-        (a.nal_header.ref_idc != b.nal_header.ref_idc and (a.nal_header.ref_idc == 0 or b.nal_header.ref_idc == 0)) or
-        a.flags.field_pic_flag != b.flags.field_pic_flag or
-        (a.nal_header.nal_type == .idr) != (b.nal_header.nal_type == .idr) or
-        a.idr_pic_id != b.idr_pic_id or
-        a.pic_order_cnt_lsb != b.pic_order_cnt_lsb or
-        a.delta_pic_order_cnt_bottom != b.delta_pic_order_cnt_bottom or
-        a.delta_pic_order_cnt[0] != b.delta_pic_order_cnt[0] or
-        a.delta_pic_order_cnt[1] != b.delta_pic_order_cnt[1];
 }
 
 const testing = std.testing;
