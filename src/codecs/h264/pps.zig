@@ -87,6 +87,15 @@ pub fn getSpsId(data: []const u8) Error!u8 {
     return bit_reader.takeExpGolombInRange(u8, 0, 31);
 }
 
+pub fn getSpsAndPpsId(data: []const u8) Error!struct { u8, u8 } {
+    var reader = std.Io.Reader.fixed(data);
+    var bit_reader = BitReader.init(&reader);
+
+    const pps_id = try bit_reader.takeExpGolombInRange(u8, 0, 255);
+    const sps_id = try bit_reader.takeExpGolombInRange(u8, 0, 31);
+    return .{ sps_id, pps_id };
+}
+
 pub fn parse(data: []const u8, sps: *const Sps) Error!Pps {
     var buffer: [16]u8 = undefined;
     // moreRbspData() needs the stop bit in the last byte.
@@ -185,7 +194,6 @@ fn parseSliceGroups(reader: *BitReader, num_slice_groups_minus1: u3) !SliceGroup
         .not_present => unreachable,
     }
 }
-
 
 const testing = std.testing;
 
