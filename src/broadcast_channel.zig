@@ -108,7 +108,7 @@ pub fn BroadcastChannel(comptime T: type, comptime size: u32) type {
 }
 
 const testing = std.testing;
-const Packet = @import("root.zig").Packet;
+const Packet = @import("media.zig").Packet;
 
 const PacketChannel = BroadcastChannel(Packet, 4);
 
