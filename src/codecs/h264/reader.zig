@@ -19,6 +19,38 @@ pub const Error = error{
     BufferTooSmall,
 } || h264.NalIterator.Error || std.mem.Allocator.Error;
 
+const PictureKey = packed struct(u156) {
+    delta_pic_order_cnt_bottom: i32,
+    delta_pic_order_cnt_0: i32,
+    delta_pic_order_cnt_1: i32,
+    frame_num: u16,
+    idr_pic_id: u16,
+    pic_order_cnt_lsb: u16,
+    pic_parameter_set_id: u8,
+    field_pic: bool,
+    bottom_field: bool,
+    is_reference: bool,
+    is_idr: bool,
+
+    const init: PictureKey = @fromBackingInt(0);
+
+    fn fromSlice(slice: *const h264.Slice) PictureKey {
+        return .{
+            .delta_pic_order_cnt_bottom = slice.delta_pic_order_cnt_bottom,
+            .delta_pic_order_cnt_0 = slice.delta_pic_order_cnt[0],
+            .delta_pic_order_cnt_1 = slice.delta_pic_order_cnt[1],
+            .frame_num = slice.frame_num,
+            .idr_pic_id = slice.idr_pic_id,
+            .pic_order_cnt_lsb = slice.pic_order_cnt_lsb,
+            .pic_parameter_set_id = slice.pic_parameter_set_id,
+            .field_pic = slice.flags.field_pic_flag,
+            .bottom_field = slice.flags.bottom_field_flag,
+            .is_reference = slice.nal_header.ref_idc != 0,
+            .is_idr = slice.nal_header.nal_type == .idr,
+        };
+    }
+};
+
 nal_it: h264.NalIterator,
 nal: Io.Writer.Allocating, // holds the current nal unit data
 nal_bytes: []const u8,
@@ -205,38 +237,6 @@ fn activateParameterSets(reader: *H264Reader, nal: []const u8) !void {
         reader.active_pps = h264.Pps.parse(reader.pps[pps_id], &reader.active_sps.?) catch return error.ParseError;
     }
 }
-
-const PictureKey = packed struct(u156) {
-    delta_pic_order_cnt_bottom: i32,
-    delta_pic_order_cnt_0: i32,
-    delta_pic_order_cnt_1: i32,
-    frame_num: u16,
-    idr_pic_id: u16,
-    pic_order_cnt_lsb: u16,
-    pic_parameter_set_id: u8,
-    field_pic: bool,
-    bottom_field: bool,
-    is_reference: bool,
-    is_idr: bool,
-
-    const init: PictureKey = @fromBackingInt(0);
-
-    fn fromSlice(slice: *const h264.Slice) PictureKey {
-        return .{
-            .delta_pic_order_cnt_bottom = slice.delta_pic_order_cnt_bottom,
-            .delta_pic_order_cnt_0 = slice.delta_pic_order_cnt[0],
-            .delta_pic_order_cnt_1 = slice.delta_pic_order_cnt[1],
-            .frame_num = slice.frame_num,
-            .idr_pic_id = slice.idr_pic_id,
-            .pic_order_cnt_lsb = slice.pic_order_cnt_lsb,
-            .pic_parameter_set_id = slice.pic_parameter_set_id,
-            .field_pic = slice.flags.field_pic_flag,
-            .bottom_field = slice.flags.bottom_field_flag,
-            .is_reference = slice.nal_header.ref_idc != 0,
-            .is_idr = slice.nal_header.nal_type == .idr,
-        };
-    }
-};
 
 const testing = std.testing;
 
