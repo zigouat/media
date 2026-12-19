@@ -13,6 +13,8 @@ ref_mask: u32,
 output_mask: u32,
 non_existing: u32,
 prev_ref_frame_num: u16,
+/// Value used to hold the output to flush after receiving IDR or MMMCO 5.
+flush_output: u32,
 seq: u64,
 slots: [max_entries]Slot,
 slots_count: u8,
@@ -46,8 +48,9 @@ pub fn init(count: u32) DPB {
         .ref_mask = 0,
         .output_mask = 0,
         .non_existing = 0,
-        .seq = 0,
         .prev_ref_frame_num = 0,
+        .flush_output = 0,
+        .seq = 0,
         .slots_count = @intCast(count),
         .slots = @splat(.unset),
     };
@@ -56,24 +59,25 @@ pub fn init(count: u32) DPB {
 /// Acquires a free slot.
 ///
 /// A return value of `null` indicates that the caller needs to output a frame to free up a slot.
-pub fn acquireSlot(dpb_state: *DPB) ?u32 {
-    const index = @ctz(~(dpb_state.ref_mask | dpb_state.output_mask));
-    if (index < dpb_state.slots_count) return index;
-    if (dpb_state.output_mask == 0) {
-        dpb_state.releaseRef();
-        return @ctz(~(dpb_state.ref_mask | dpb_state.output_mask));
+pub fn acquireSlot(dpb: *DPB) ?u32 {
+    const index = @ctz(~(dpb.ref_mask | dpb.output_mask | dpb.flush_output));
+    if (index < dpb.slots_count) return index;
+    if (dpb.output_mask == 0) {
+        dpb.releaseRef();
+        return @ctz(~(dpb.ref_mask | dpb.output_mask));
     }
     return null;
 }
 
-pub fn markReference(dpb_state: *DPB, slot_index: u32, slice: *const h264.Slice, sps: *const h264.Sps) void {
+/// Marks a slice as a reference picture in the DPB.
+pub fn markReference(dpb: *DPB, slot_index: u32, slice: *const h264.Slice, sps: *const h264.Sps) void {
     if (slice.nal_header.ref_idc == 0) return;
-    const slot = &dpb_state.slots[slot_index];
+    const slot = &dpb.slots[slot_index];
 
     if (slice.nal_header.nal_type == .idr) {
-        dpb_state.ref_mask = 0;
-        dpb_state.prev_ref_frame_num = 0;
-        dpb_state.makeRef(slot_index, if (slice.flags.long_term_reference_flag) 0 else null);
+        dpb.ref_mask = 0;
+        dpb.prev_ref_frame_num = 0;
+        dpb.makeRef(slot_index, if (slice.flags.long_term_reference_flag) 0 else null);
         return;
     }
 
@@ -82,64 +86,93 @@ pub fn markReference(dpb_state: *DPB, slot_index: u32, slice: *const h264.Slice,
     for (slice.mmco[0..slice.mmco_count]) |mmco| switch (mmco.op) {
         1 => {
             const pic_num_x: u16 = @intCast((max_frame_num + slice.frame_num - mmco.value - 1) % max_frame_num);
-            dpb_state.unrefShortTerm(pic_num_x);
+            dpb.unrefShortTerm(pic_num_x);
         },
-        2 => dpb_state.unrefLongTerm(mmco.value),
+        2 => dpb.unrefLongTerm(mmco.value),
         3 => {
             const pic_num_x: u16 = @intCast((max_frame_num + slice.frame_num - mmco.value - 1) % max_frame_num);
-            dpb_state.unrefLongTerm(mmco.long_term_frame_idx);
-            if (dpb_state.findShortTerm(pic_num_x)) |index| {
-                const target = &dpb_state.slots[index];
+            dpb.unrefLongTerm(mmco.long_term_frame_idx);
+            if (dpb.findShortTerm(pic_num_x)) |index| {
+                const target = &dpb.slots[index];
                 target.long_ref = true;
                 target.long_term_idx = mmco.long_term_frame_idx;
             }
         },
-        4 => dpb_state.unrefLongTermFrom(mmco.value),
+        4 => dpb.unrefLongTermFrom(mmco.value),
         5 => {
-            dpb_state.ref_mask = 0;
+            dpb.ref_mask = 0;
             const temp = @min(slot.poc[0], slot.poc[1]);
             slot.poc = .{ slot.poc[0] - temp, slot.poc[1] - temp };
             slot.frame_num = 0;
         },
         6 => {
-            dpb_state.unrefLongTerm(mmco.long_term_frame_idx);
+            dpb.unrefLongTerm(mmco.long_term_frame_idx);
             curr_long_term_idx = mmco.long_term_frame_idx;
         },
         else => unreachable,
     };
 
-    if (!slice.flags.adaptive_ref_pic_marking_mode_flag and @popCount(dpb_state.ref_mask) >= @max(sps.max_num_ref_frames, 1)) dpb_state.releaseRef();
-    dpb_state.makeRef(slot_index, curr_long_term_idx);
-    dpb_state.prev_ref_frame_num = slot.frame_num;
+    if (!slice.flags.adaptive_ref_pic_marking_mode_flag and @popCount(dpb.ref_mask) >= @max(sps.max_num_ref_frames, 1)) dpb.releaseRef();
+    dpb.makeRef(slot_index, curr_long_term_idx);
+    dpb.prev_ref_frame_num = slot.frame_num;
 }
 
-pub fn markOutput(dpb_state: *DPB, slot_index: u32) void {
-    dpb_state.output_mask |= @as(u32, 1) << @intCast(slot_index);
+/// Marks a DPB slot as ready for output.
+pub fn markOutput(dpb: *DPB, slot_index: u32) void {
+    dpb.output_mask |= @as(u32, 1) << @intCast(slot_index);
 }
 
-pub fn markOutputDone(dpb_state: *DPB, slot_index: u32) void {
-    dpb_state.output_mask &= ~(@as(u32, 1) << @intCast(slot_index));
+/// Gets the next DPB slot index to output, if any.
+///
+/// After this call, a call to `markOutputDone` is expected to mark the slot as outputted.
+pub fn nextOutput(dpb: *const DPB, sps: *const h264.Sps) ?u32 {
+    var mask = if (dpb.flush_output != 0) dpb.flush_output else if (dpb.isDueOutput(sps)) dpb.output_mask else 0;
+    if (mask == 0) return null;
+
+    var oldest = @ctz(mask);
+    while (mask != 0) : (mask &= mask - 1) {
+        const index = @ctz(mask);
+        const slot = &dpb.slots[index];
+        if (dpb.slots[oldest].getPoc() < slot.getPoc()) continue;
+        oldest = index;
+    }
+    return oldest;
 }
 
-pub fn isDueOutput(dpb_state: *const DPB, sps: *const h264.Sps) bool {
-    return @popCount(dpb_state.output_mask) > sps.max_num_reorder_frames or
-        @popCount(dpb_state.ref_mask | dpb_state.output_mask) >= dpb_state.slots_count;
+pub fn markOutputDone(dpb: *DPB, slot_index: u32) void {
+    dpb.output_mask &= ~(@as(u32, 1) << @intCast(slot_index));
+    dpb.flush_output &= ~(@as(u32, 1) << @intCast(slot_index));
+}
+
+/// Returns true if a slot can be outputted.
+pub fn isDueOutput(dpb: *const DPB, sps: *const h264.Sps) bool {
+    return @popCount(dpb.output_mask) > sps.max_num_reorder_frames or
+        @popCount(dpb.ref_mask | dpb.output_mask | dpb.flush_output) >= dpb.slots_count;
 }
 
 /// Checks for gaps in frame numbers and fills them with non-existing frames if necessary.
-pub fn checkGaps(dpb_state: *DPB, slice: *const h264.Slice, sps: *const h264.Sps) error{NoFreeSlot}!void {
+pub fn checkGaps(dpb: *DPB, slice: *const h264.Slice, sps: *const h264.Sps) error{NoFreeSlot}!void {
     if (slice.nal_header.nal_type == .idr or !sps.flags.gaps_in_frame_num_value_allowed_flag) return;
     const max_frame_num = sps.getMaxFrameNum();
-    const end = (max_frame_num + slice.frame_num - dpb_state.prev_ref_frame_num) % max_frame_num;
+    const end = (max_frame_num + slice.frame_num - dpb.prev_ref_frame_num) % max_frame_num;
     for (0..end -| 1) |_| {
-        const slot_index = dpb_state.acquireSlot() orelse return error.NoFreeSlot;
-        const slot = &dpb_state.slots[slot_index];
-        slot.frame_num = @intCast((dpb_state.prev_ref_frame_num + 1) % max_frame_num);
-        if (@popCount(dpb_state.ref_mask) >= @max(sps.max_num_ref_frames, 1)) dpb_state.releaseRef();
-        dpb_state.makeRef(slot_index, null);
-        dpb_state.non_existing |= @as(u32, 1) << @intCast(slot_index);
-        dpb_state.prev_ref_frame_num = slot.frame_num;
+        const slot_index = dpb.acquireSlot() orelse return error.NoFreeSlot;
+        const slot = &dpb.slots[slot_index];
+        slot.frame_num = @intCast((dpb.prev_ref_frame_num + 1) % max_frame_num);
+        if (@popCount(dpb.ref_mask) >= @max(sps.max_num_ref_frames, 1)) dpb.releaseRef();
+        dpb.makeRef(slot_index, null);
+        dpb.non_existing |= @as(u32, 1) << @intCast(slot_index);
+        dpb.prev_ref_frame_num = slot.frame_num;
     }
+}
+
+/// Marks all pending output images as output. This is usually called when receiving IDR/MMCO5 or when session
+/// needs to be reset.
+///
+/// After this call, call `nextOutput` to drain the output slots.
+pub fn flush(dpb: *DPB) void {
+    dpb.flush_output |= dpb.output_mask;
+    dpb.output_mask = 0;
 }
 
 fn makeRef(dpb_state: *DPB, slot_index: u32, long_term_idx: ?u4) void {
@@ -152,56 +185,56 @@ fn makeRef(dpb_state: *DPB, slot_index: u32, long_term_idx: ?u4) void {
     slot.long_term_idx = long_term_idx orelse 0;
 }
 
-fn releaseRef(dpb_state: *DPB) void {
+fn releaseRef(dpb: *DPB) void {
     var oldest: ?usize = null;
     var oldest_long_ref: ?usize = null;
 
-    var refs = dpb_state.ref_mask;
+    var refs = dpb.ref_mask;
     while (refs != 0) : (refs &= refs - 1) {
         const index = @ctz(refs);
-        const slot = &dpb_state.slots[index];
+        const slot = &dpb.slots[index];
         if (slot.long_ref) {
-            if (oldest_long_ref == null or slot.frame_seq < dpb_state.slots[oldest_long_ref.?].frame_seq) oldest_long_ref = index;
+            if (oldest_long_ref == null or slot.frame_seq < dpb.slots[oldest_long_ref.?].frame_seq) oldest_long_ref = index;
             continue;
         }
-        if (oldest == null or slot.frame_seq < dpb_state.slots[oldest.?].frame_seq) oldest = index;
+        if (oldest == null or slot.frame_seq < dpb.slots[oldest.?].frame_seq) oldest = index;
     }
 
     if (oldest == null) Logger.warn("No short-term reference found, releasing oldest long-term reference", .{});
-    dpb_state.ref_mask &= ~(@as(u32, 1) << @intCast(oldest orelse oldest_long_ref.?));
+    dpb.ref_mask &= ~(@as(u32, 1) << @intCast(oldest orelse oldest_long_ref.?));
 }
 
-fn findShortTerm(dpb_state: *const DPB, frame_num: u16) ?u32 {
-    var refs = dpb_state.ref_mask;
+fn findShortTerm(dpb: *const DPB, frame_num: u16) ?u32 {
+    var refs = dpb.ref_mask;
     while (refs != 0) : (refs &= refs - 1) {
         const index = @ctz(refs);
-        const slot = &dpb_state.slots[index];
+        const slot = &dpb.slots[index];
         if (!slot.long_ref and slot.frame_num == frame_num) return index;
     }
     return null;
 }
 
-fn unrefLongTermFrom(dpb_state: *DPB, first_idx: u32) void {
-    var refs = dpb_state.ref_mask;
+fn unrefLongTermFrom(dpb: *DPB, first_idx: u32) void {
+    var refs = dpb.ref_mask;
     while (refs != 0) : (refs &= refs - 1) {
         const index = @ctz(refs);
-        const slot = &dpb_state.slots[index];
-        if (slot.long_ref and slot.long_term_idx >= first_idx) dpb_state.ref_mask &= ~(@as(u32, 1) << @intCast(index));
+        const slot = &dpb.slots[index];
+        if (slot.long_ref and slot.long_term_idx >= first_idx) dpb.ref_mask &= ~(@as(u32, 1) << @intCast(index));
     }
 }
 
-fn unrefShortTerm(dpb_state: *DPB, frame_num: u16) void {
-    const index = dpb_state.findShortTerm(frame_num) orelse return;
-    dpb_state.ref_mask &= ~(@as(u32, 1) << @intCast(index));
+fn unrefShortTerm(dpb: *DPB, frame_num: u16) void {
+    const index = dpb.findShortTerm(frame_num) orelse return;
+    dpb.ref_mask &= ~(@as(u32, 1) << @intCast(index));
 }
 
-fn unrefLongTerm(dpb_state: *DPB, long_term_idx: u32) void {
-    var refs = dpb_state.ref_mask;
+fn unrefLongTerm(dpb: *DPB, long_term_idx: u32) void {
+    var refs = dpb.ref_mask;
     while (refs != 0) : (refs &= refs - 1) {
         const index = @ctz(refs);
-        const slot = &dpb_state.slots[index];
+        const slot = &dpb.slots[index];
         if (slot.long_ref and slot.long_term_idx == long_term_idx) {
-            dpb_state.ref_mask &= ~(@as(u32, 1) << @intCast(index));
+            dpb.ref_mask &= ~(@as(u32, 1) << @intCast(index));
             return;
         }
     }
@@ -441,4 +474,32 @@ test "DPB: a decoded picture clears the non-existing mark of its slot" {
     _ = try decode(&dpb, &sps, &testSlice(0x41, 5, &.{}));
     try testing.expectEqual(2, @popCount(dpb.ref_mask));
     try testing.expectEqual(0, dpb.non_existing & dpb.ref_mask);
+}
+
+test "DPB: nextOutput" {
+    const sps = try testSps(2, false);
+    var dpb: DPB = .init(4);
+
+    const slot1 = try decode(&dpb, &sps, &testSlice(0x65, 0, &.{}));
+    dpb.slots[slot1].poc = .{ 0, 0 };
+    dpb.markOutput(slot1);
+    const slot2 = try decode(&dpb, &sps, &testSlice(0x41, 1, &.{}));
+    dpb.slots[slot2].poc = .{ 4, 4 };
+    dpb.markOutput(slot2);
+    const slot3 = try decode(&dpb, &sps, &testSlice(0x41, 2, &.{}));
+    dpb.slots[slot3].poc = .{ 2, 2 };
+    dpb.markOutput(slot3);
+    const slot4 = try decode(&dpb, &sps, &testSlice(0x65, 0, &.{}));
+    // a new idr must flush the current output images
+    dpb.flush();
+    dpb.markOutput(slot4);
+
+    for (&[_]u32{ slot1, slot3, slot2 }) |slot_index| {
+        const out_index = dpb.nextOutput(&sps) orelse return error.UnexpectedFailure;
+        dpb.markOutputDone(out_index);
+        try testing.expectEqual(slot_index, out_index);
+    }
+    try testing.expectEqual(null, dpb.nextOutput(&sps));
+    try testing.expectEqual(0, dpb.flush_output);
+    try testing.expectEqual(bit(slot4), dpb.output_mask);
 }
