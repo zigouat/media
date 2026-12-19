@@ -4,6 +4,7 @@ pub const Slice = @import("h264/slice.zig");
 pub const PocDecoder = @import("h264/poc_decoder.zig");
 pub const NalIterator = @import("h264/nal_iterator.zig");
 pub const Reader = @import("h264/reader.zig");
+pub const DPB = @import("h264/dpb.zig");
 
 const std = @import("std");
 const BitReader = @import("../io.zig").BitReader;
@@ -550,4 +551,5 @@ test {
     _ = @import("h264/poc_decoder.zig");
     _ = @import("h264/nal_iterator.zig");
     _ = @import("h264/reader.zig");
+    _ = @import("h264/dpb.zig");
 }
