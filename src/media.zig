@@ -4,6 +4,7 @@ pub const BufferPoolAllocator = @import("buffer_pool_allocator.zig").BufferPoolA
 pub const BroadcastChannel = @import("broadcast_channel.zig").BroadcastChannel;
 
 const std = @import("std");
+const builtin = @import("builtin");
 const Allocator = std.mem.Allocator;
 
 /// A special value indicating that a packet's PTS is not set or unkonwm.
@@ -21,6 +22,128 @@ pub const Rational = struct {
 
     pub fn ofDen(den: u64) Rational {
         return .{ .num = 1, .den = den };
+    }
+};
+
+/// Layout of the pixels of a raw video frame. Names follow FFmpeg's AVPixelFormat.
+///
+/// The list is not exhaustive and can be extended.
+pub const PixelFormat = enum(u8) {
+    unknown,
+    gray8,
+    yuv420p,
+    yuv422p,
+    yuv444p,
+    gray10le,
+    gray10be,
+    yuv420p10le,
+    yuv420p10be,
+    yuv422p10le,
+    yuv422p10be,
+    yuv444p10le,
+    yuv444p10be,
+    gray12le,
+    gray12be,
+    yuv420p12le,
+    yuv420p12be,
+    yuv422p12le,
+    yuv422p12be,
+    yuv444p12le,
+    yuv444p12be,
+    nv12,
+    p010le,
+    p010be,
+    rgb24,
+    rgba,
+
+    pub const gray10: PixelFormat = native(.gray10le, .gray10be);
+    pub const yuv420p10: PixelFormat = native(.yuv420p10le, .yuv420p10be);
+    pub const yuv422p10: PixelFormat = native(.yuv422p10le, .yuv422p10be);
+    pub const yuv444p10: PixelFormat = native(.yuv444p10le, .yuv444p10be);
+    pub const gray12: PixelFormat = native(.gray12le, .gray12be);
+    pub const yuv420p12: PixelFormat = native(.yuv420p12le, .yuv420p12be);
+    pub const yuv422p12: PixelFormat = native(.yuv422p12le, .yuv422p12be);
+    pub const yuv444p12: PixelFormat = native(.yuv444p12le, .yuv444p12be);
+    pub const p010: PixelFormat = native(.p010le, .p010be);
+
+    fn native(little: PixelFormat, big: PixelFormat) PixelFormat {
+        return switch (builtin.cpu.arch.endian()) {
+            .little => little,
+            .big => big,
+        };
+    }
+
+    /// Memory layout of a pixel format, in the spirit of FFmpeg's AVPixFmtDescriptor.
+    pub const Descriptor = packed struct(u16) {
+        layout: Layout,
+        /// Color components: 1 (gray), 3 (YUV or RGB) or 4 (RGBA). 0 only for `unknown`.
+        component_count: u3,
+        /// Horizontal chroma subsampling shift: chroma width is `width >> log2_chroma_w`, rounded up.
+        log2_chroma_w: u1,
+        /// Vertical chroma subsampling shift: chroma height is `height >> log2_chroma_h`, rounded up.
+        log2_chroma_h: u1,
+        bit_depth_minus8: u4,
+        /// Byte order of samples wider than 8 bits.
+        big_endian: bool,
+        _pad: u4,
+
+        pub const Layout = enum(u2) {
+            /// One plane per component.
+            planar,
+            /// Luma plane, then one plane of interleaved Cb/Cr pairs (NV12, P010).
+            semi_planar,
+            /// All components interleaved in a single plane.
+            interleaved,
+        };
+
+        /// Descriptor of `PixelFormat.unknown`: no planes, no components.
+        pub const none: Descriptor = @fromBackingInt(0);
+
+        /// Number of planes of the format.
+        pub fn planeCount(desc: Descriptor) u3 {
+            return switch (desc.layout) {
+                .planar => desc.component_count,
+                .semi_planar => 2,
+                .interleaved => @intFromBool(desc.component_count != 0),
+            };
+        }
+
+        /// Bytes used to store one sample: 1 for 8-bit formats, 2 for deeper ones.
+        pub fn bytesPerSample(desc: Descriptor) u2 {
+            return if (desc.bit_depth_minus8 == 0) 1 else 2;
+        }
+    };
+
+    /// Returns the memory layout of `pixel_format`.
+    pub fn descriptor(pixel_format: PixelFormat) Descriptor {
+        return switch (pixel_format) {
+            .unknown => .none,
+            .gray8 => .{ .layout = .planar, .component_count = 1, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 0, .big_endian = false, ._pad = 0 },
+            .yuv420p => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 0, .big_endian = false, ._pad = 0 },
+            .yuv422p => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 0, .big_endian = false, ._pad = 0 },
+            .yuv444p => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 0, .big_endian = false, ._pad = 0 },
+            .gray10le => .{ .layout = .planar, .component_count = 1, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = false, ._pad = 0 },
+            .gray10be => .{ .layout = .planar, .component_count = 1, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = true, ._pad = 0 },
+            .yuv420p10le => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 2, .big_endian = false, ._pad = 0 },
+            .yuv420p10be => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 2, .big_endian = true, ._pad = 0 },
+            .yuv422p10le => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = false, ._pad = 0 },
+            .yuv422p10be => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = true, ._pad = 0 },
+            .yuv444p10le => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = false, ._pad = 0 },
+            .yuv444p10be => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = true, ._pad = 0 },
+            .gray12le => .{ .layout = .planar, .component_count = 1, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 4, .big_endian = false, ._pad = 0 },
+            .gray12be => .{ .layout = .planar, .component_count = 1, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 4, .big_endian = true, ._pad = 0 },
+            .yuv420p12le => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 4, .big_endian = false, ._pad = 0 },
+            .yuv420p12be => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 4, .big_endian = true, ._pad = 0 },
+            .yuv422p12le => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 4, .big_endian = false, ._pad = 0 },
+            .yuv422p12be => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 4, .big_endian = true, ._pad = 0 },
+            .yuv444p12le => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 4, .big_endian = false, ._pad = 0 },
+            .yuv444p12be => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 4, .big_endian = true, ._pad = 0 },
+            .nv12 => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 0, .big_endian = false, ._pad = 0 },
+            .p010le => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 2, .big_endian = false, ._pad = 0 },
+            .p010be => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 2, .big_endian = true, ._pad = 0 },
+            .rgb24 => .{ .layout = .interleaved, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 0, .big_endian = false, ._pad = 0 },
+            .rgba => .{ .layout = .interleaved, .component_count = 4, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 0, .big_endian = false, ._pad = 0 },
+        };
     }
 };
 
@@ -232,6 +355,24 @@ pub const Stream = struct {
 };
 
 const testing = std.testing;
+
+test "PixelFormat.descriptor: plane count and sample size" {
+    try testing.expectEqual(0, PixelFormat.unknown.descriptor().planeCount());
+    try testing.expectEqual(1, PixelFormat.gray8.descriptor().planeCount());
+    try testing.expectEqual(3, PixelFormat.yuv420p.descriptor().planeCount());
+    try testing.expectEqual(2, PixelFormat.nv12.descriptor().planeCount());
+    try testing.expectEqual(1, PixelFormat.rgba.descriptor().planeCount());
+
+    try testing.expectEqual(1, PixelFormat.yuv420p.descriptor().bytesPerSample());
+    try testing.expectEqual(2, PixelFormat.yuv420p10be.descriptor().bytesPerSample());
+}
+
+test "PixelFormat: native aliases follow host endianness" {
+    const native_big = builtin.cpu.arch.endian() == .big;
+    inline for (.{ PixelFormat.gray10, PixelFormat.yuv420p10, PixelFormat.yuv422p10, PixelFormat.yuv444p10, PixelFormat.gray12, PixelFormat.yuv420p12, PixelFormat.yuv422p12, PixelFormat.yuv444p12, PixelFormat.p010 }) |pixel_format| {
+        try testing.expectEqual(native_big, pixel_format.descriptor().big_endian);
+    }
+}
 
 test "Packet.fromSlice: non-owning packet" {
     const data = "hello world";

@@ -3,6 +3,7 @@
 const std = @import("std");
 const BitReader = @import("../../io.zig").BitReader;
 const h264 = @import("../h264.zig");
+const PixelFormat = @import("../../media.zig").PixelFormat;
 
 const Sps = @This();
 const ParameterSetReader = h264.ParameterSetReader;
@@ -363,6 +364,7 @@ pub fn parse(data: []const u8) Error!Sps {
             if (sps.chroma_format_idc == .yuv444) sps.flags.separate_colour_plane_flag = try bit_reader.takeBit() == 1;
             sps.bit_depth_luma_minus8 = try bit_reader.takeExpGolomb(@TypeOf(sps.bit_depth_luma_minus8));
             sps.bit_depth_chroma_minus8 = try bit_reader.takeExpGolomb(@TypeOf(sps.bit_depth_chroma_minus8));
+            if (sps.bit_depth_luma_minus8 != sps.bit_depth_chroma_minus8) return error.ParseError;
             // Like FFmpeg, different luma and chroma bit depths are unsupported. The chroma bit depth is unused when
             // ChromaArrayType is 0 (7.4.2.1.1 NOTE 4).
             const chroma_array_type_is_0 = sps.chroma_format_idc == .monochrome or sps.flags.separate_colour_plane_flag;
@@ -492,6 +494,38 @@ pub fn getMaxFrameNum(sps: *const Sps) u32 {
     const log2_max_pic_num = log2_max_frame_num + 4;
     const one: u32 = 1;
     return one << log2_max_pic_num;
+}
+
+/// Returns the pixel format corresponding to the given SPS.
+///
+/// An unknown pixel format is returned if the SPS specifies an unsupported bit depth.
+pub fn pixelFormat(sps: *const Sps) PixelFormat {
+    return switch (sps.chroma_format_idc) {
+        .monochrome => switch (sps.bit_depth_luma_minus8) {
+            0 => PixelFormat.gray8,
+            2 => PixelFormat.gray10,
+            4 => PixelFormat.gray12,
+            else => PixelFormat.unknown,
+        },
+        .yuv420 => switch (sps.bit_depth_luma_minus8) {
+            0 => PixelFormat.yuv420p,
+            2 => PixelFormat.yuv420p10,
+            4 => PixelFormat.yuv420p12,
+            else => PixelFormat.unknown,
+        },
+        .yuv422 => switch (sps.bit_depth_luma_minus8) {
+            0 => PixelFormat.yuv422p,
+            2 => PixelFormat.yuv422p10,
+            4 => PixelFormat.yuv422p12,
+            else => PixelFormat.unknown,
+        },
+        .yuv444 => switch (sps.bit_depth_luma_minus8) {
+            0 => PixelFormat.yuv444p,
+            2 => PixelFormat.yuv444p10,
+            4 => PixelFormat.yuv444p12,
+            else => PixelFormat.unknown,
+        },
+    };
 }
 
 fn parseVuiParameters(sps: *Sps, reader: *BitReader) !void {
@@ -877,4 +911,42 @@ test "parse with frame cropping" {
     try testing.expectEqual(1080, sps.getHeight());
     try testing.expectEqual(1920, sps.getCodedWidth());
     try testing.expectEqual(1088, sps.getCodedHeight());
+}
+
+test "pixelFormat maps chroma format and bit depth" {
+    const sps_data = &[_]u8{
+        0x67, 0x64, 0x00, 0x1F, 0xAC, 0xD9, 0x40,
+        0x50, 0x05, 0xBB, 0x01, 0x6C, 0x80, 0x00,
+        0x00, 0x03, 0x00, 0x80, 0x00, 0x00, 0x1E,
+        0x07, 0x8C, 0x18, 0xCB,
+    };
+    var sps = try Sps.parse(sps_data[1..]);
+    try testing.expectEqual(.yuv420p, sps.pixelFormat());
+
+    const cases = [_]struct { h264.ChromaFormatIdc, u8, PixelFormat }{
+        .{ .monochrome, 0, .gray8 },
+        .{ .monochrome, 2, .gray10 },
+        .{ .monochrome, 4, .gray12 },
+        .{ .yuv420, 0, .yuv420p },
+        .{ .yuv420, 2, .yuv420p10 },
+        .{ .yuv420, 4, .yuv420p12 },
+        .{ .yuv422, 0, .yuv422p },
+        .{ .yuv422, 2, .yuv422p10 },
+        .{ .yuv422, 4, .yuv422p12 },
+        .{ .yuv444, 0, .yuv444p },
+        .{ .yuv444, 2, .yuv444p10 },
+        .{ .yuv444, 4, .yuv444p12 },
+        // 9, 11, 13 and 14 bits have no PixelFormat.
+        .{ .yuv420, 1, .unknown },
+        .{ .yuv420, 3, .unknown },
+        .{ .yuv444, 5, .unknown },
+        .{ .yuv444, 6, .unknown },
+    };
+    for (cases) |case| {
+        const chroma_format_idc, const bit_depth_minus8, const expected = case;
+        sps.chroma_format_idc = chroma_format_idc;
+        sps.bit_depth_luma_minus8 = bit_depth_minus8;
+        sps.bit_depth_chroma_minus8 = bit_depth_minus8;
+        try testing.expectEqual(expected, sps.pixelFormat());
+    }
 }
