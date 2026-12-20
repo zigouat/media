@@ -71,6 +71,54 @@ pub const PixelFormat = enum(u8) {
     yuv444p12le,
     /// Planar YUV 4:4:4, 48bpp: like `yuv444p`, 12-bit samples in the low bits of big-endian u16.
     yuv444p12be,
+    /// Y, 16bpp: one plane of 10-bit luma in the high bits of little-endian u16.
+    gray10msble,
+    /// Y, 16bpp: one plane of 10-bit luma in the high bits of big-endian u16.
+    gray10msbbe,
+    /// Planar YUV 4:2:0, 24bpp: like `yuv420p`, 10-bit samples in the high bits of little-endian u16.
+    yuv420p10msble,
+    /// Planar YUV 4:2:0, 24bpp: like `yuv420p`, 10-bit samples in the high bits of big-endian u16.
+    yuv420p10msbbe,
+    /// Planar YUV 4:2:2, 32bpp: like `yuv422p`, 10-bit samples in the high bits of little-endian u16.
+    yuv422p10msble,
+    /// Planar YUV 4:2:2, 32bpp: like `yuv422p`, 10-bit samples in the high bits of big-endian u16.
+    yuv422p10msbbe,
+    /// Planar YUV 4:4:4, 48bpp: like `yuv444p`, 10-bit samples in the high bits of little-endian u16.
+    yuv444p10msble,
+    /// Planar YUV 4:4:4, 48bpp: like `yuv444p`, 10-bit samples in the high bits of big-endian u16.
+    yuv444p10msbbe,
+    /// Y, 16bpp: one plane of 12-bit luma in the high bits of little-endian u16.
+    gray12msble,
+    /// Y, 16bpp: one plane of 12-bit luma in the high bits of big-endian u16.
+    gray12msbbe,
+    /// Planar YUV 4:2:0, 24bpp: like `yuv420p`, 12-bit samples in the high bits of little-endian u16.
+    yuv420p12msble,
+    /// Planar YUV 4:2:0, 24bpp: like `yuv420p`, 12-bit samples in the high bits of big-endian u16.
+    yuv420p12msbbe,
+    /// Planar YUV 4:2:2, 32bpp: like `yuv422p`, 12-bit samples in the high bits of little-endian u16.
+    yuv422p12msble,
+    /// Planar YUV 4:2:2, 32bpp: like `yuv422p`, 12-bit samples in the high bits of big-endian u16.
+    yuv422p12msbbe,
+    /// Planar YUV 4:4:4, 48bpp: like `yuv444p`, 12-bit samples in the high bits of little-endian u16.
+    yuv444p12msble,
+    /// Planar YUV 4:4:4, 48bpp: like `yuv444p`, 12-bit samples in the high bits of big-endian u16.
+    yuv444p12msbbe,
+    /// Y, 16bpp: one plane of 16-bit luma in little-endian u16.
+    gray16le,
+    /// Y, 16bpp: one plane of 16-bit luma in big-endian u16.
+    gray16be,
+    /// Planar YUV 4:2:0, 24bpp: like `yuv420p`, 16-bit samples in little-endian u16.
+    yuv420p16le,
+    /// Planar YUV 4:2:0, 24bpp: like `yuv420p`, 16-bit samples in big-endian u16.
+    yuv420p16be,
+    /// Planar YUV 4:2:2, 32bpp: like `yuv422p`, 16-bit samples in little-endian u16.
+    yuv422p16le,
+    /// Planar YUV 4:2:2, 32bpp: like `yuv422p`, 16-bit samples in big-endian u16.
+    yuv422p16be,
+    /// Planar YUV 4:4:4, 48bpp: like `yuv444p`, 16-bit samples in little-endian u16.
+    yuv444p16le,
+    /// Planar YUV 4:4:4, 48bpp: like `yuv444p`, 16-bit samples in big-endian u16.
+    yuv444p16be,
     /// Semi-planar YUV 4:2:0, 12bpp: Y plane, then one plane of interleaved CbCr pairs, one pair per 2x2 Y samples.
     nv12,
     /// Semi-planar YUV 4:2:2, 16bpp: Y plane, then one plane of interleaved CbCr pairs, one pair per 2x1 Y samples.
@@ -93,6 +141,10 @@ pub const PixelFormat = enum(u8) {
     p210le,
     /// Semi-planar YUV 4:2:2, 32bpp: like `nv16`, 10-bit samples in the high bits of big-endian u16.
     p210be,
+    /// Semi-planar YUV 4:2:2, 32bpp: like `nv16`, 12-bit samples in the high bits of little-endian u16.
+    p212le,
+    /// Semi-planar YUV 4:2:2, 32bpp: like `nv16`, 12-bit samples in the high bits of big-endian u16.
+    p212be,
     /// Semi-planar YUV 4:2:2, 32bpp: like `nv16`, 16-bit samples in little-endian u16.
     p216le,
     /// Semi-planar YUV 4:2:2, 32bpp: like `nv16`, 16-bit samples in big-endian u16.
@@ -101,6 +153,10 @@ pub const PixelFormat = enum(u8) {
     p410le,
     /// Semi-planar YUV 4:4:4, 48bpp: like `nv24`, 10-bit samples in the high bits of big-endian u16.
     p410be,
+    /// Semi-planar YUV 4:4:4, 48bpp: like `nv24`, 12-bit samples in the high bits of little-endian u16.
+    p412le,
+    /// Semi-planar YUV 4:4:4, 48bpp: like `nv24`, 12-bit samples in the high bits of big-endian u16.
+    p412be,
     /// Semi-planar YUV 4:4:4, 48bpp: like `nv24`, 16-bit samples in little-endian u16.
     p416le,
     /// Semi-planar YUV 4:4:4, 48bpp: like `nv24`, 16-bit samples in big-endian u16.
@@ -125,6 +181,20 @@ pub const PixelFormat = enum(u8) {
     pub const p216: PixelFormat = native(.p216le, .p216be);
     pub const p410: PixelFormat = native(.p410le, .p410be);
     pub const p416: PixelFormat = native(.p416le, .p416be);
+    pub const gray10msb: PixelFormat = native(.gray10msble, .gray10msbbe);
+    pub const yuv420p10msb: PixelFormat = native(.yuv420p10msble, .yuv420p10msbbe);
+    pub const yuv422p10msb: PixelFormat = native(.yuv422p10msble, .yuv422p10msbbe);
+    pub const yuv444p10msb: PixelFormat = native(.yuv444p10msble, .yuv444p10msbbe);
+    pub const gray12msb: PixelFormat = native(.gray12msble, .gray12msbbe);
+    pub const yuv420p12msb: PixelFormat = native(.yuv420p12msble, .yuv420p12msbbe);
+    pub const yuv422p12msb: PixelFormat = native(.yuv422p12msble, .yuv422p12msbbe);
+    pub const yuv444p12msb: PixelFormat = native(.yuv444p12msble, .yuv444p12msbbe);
+    pub const gray16: PixelFormat = native(.gray16le, .gray16be);
+    pub const yuv420p16: PixelFormat = native(.yuv420p16le, .yuv420p16be);
+    pub const yuv422p16: PixelFormat = native(.yuv422p16le, .yuv422p16be);
+    pub const yuv444p16: PixelFormat = native(.yuv444p16le, .yuv444p16be);
+    pub const p212: PixelFormat = native(.p212le, .p212be);
+    pub const p412: PixelFormat = native(.p412le, .p412be);
 
     fn native(little: PixelFormat, big: PixelFormat) PixelFormat {
         return switch (builtin.cpu.arch.endian()) {
@@ -145,7 +215,9 @@ pub const PixelFormat = enum(u8) {
         bit_depth_minus8: u4,
         /// Byte order of samples wider than 8 bits.
         big_endian: bool,
-        _pad: u4,
+        /// Samples sit in the high bits of their 16-bit container (P010, Vulkan X6/X4 formats) instead of the low bits.
+        msb_aligned: bool,
+        _pad: u3,
 
         pub const Layout = enum(u2) {
             /// One plane per component.
@@ -178,45 +250,73 @@ pub const PixelFormat = enum(u8) {
     pub fn descriptor(pixel_format: PixelFormat) Descriptor {
         return switch (pixel_format) {
             .unknown => .none,
-            .gray8 => .{ .layout = .planar, .component_count = 1, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 0, .big_endian = false, ._pad = 0 },
-            .yuv420p => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 0, .big_endian = false, ._pad = 0 },
-            .yuv422p => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 0, .big_endian = false, ._pad = 0 },
-            .yuv444p => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 0, .big_endian = false, ._pad = 0 },
-            .gray10le => .{ .layout = .planar, .component_count = 1, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = false, ._pad = 0 },
-            .gray10be => .{ .layout = .planar, .component_count = 1, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = true, ._pad = 0 },
-            .yuv420p10le => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 2, .big_endian = false, ._pad = 0 },
-            .yuv420p10be => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 2, .big_endian = true, ._pad = 0 },
-            .yuv422p10le => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = false, ._pad = 0 },
-            .yuv422p10be => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = true, ._pad = 0 },
-            .yuv444p10le => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = false, ._pad = 0 },
-            .yuv444p10be => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = true, ._pad = 0 },
-            .gray12le => .{ .layout = .planar, .component_count = 1, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 4, .big_endian = false, ._pad = 0 },
-            .gray12be => .{ .layout = .planar, .component_count = 1, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 4, .big_endian = true, ._pad = 0 },
-            .yuv420p12le => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 4, .big_endian = false, ._pad = 0 },
-            .yuv420p12be => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 4, .big_endian = true, ._pad = 0 },
-            .yuv422p12le => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 4, .big_endian = false, ._pad = 0 },
-            .yuv422p12be => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 4, .big_endian = true, ._pad = 0 },
-            .yuv444p12le => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 4, .big_endian = false, ._pad = 0 },
-            .yuv444p12be => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 4, .big_endian = true, ._pad = 0 },
-            .nv12 => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 0, .big_endian = false, ._pad = 0 },
-            .p010le => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 2, .big_endian = false, ._pad = 0 },
-            .p010be => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 2, .big_endian = true, ._pad = 0 },
-            .p012le => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 4, .big_endian = false, ._pad = 0 },
-            .p012be => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 4, .big_endian = true, ._pad = 0 },
-            .p016le => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 8, .big_endian = false, ._pad = 0 },
-            .p016be => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 8, .big_endian = true, ._pad = 0 },
-            .nv16 => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 0, .big_endian = false, ._pad = 0 },
-            .p210le => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = false, ._pad = 0 },
-            .p210be => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = true, ._pad = 0 },
-            .p216le => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 8, .big_endian = false, ._pad = 0 },
-            .p216be => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 8, .big_endian = true, ._pad = 0 },
-            .nv24 => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 0, .big_endian = false, ._pad = 0 },
-            .p410le => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = false, ._pad = 0 },
-            .p410be => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = true, ._pad = 0 },
-            .p416le => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 8, .big_endian = false, ._pad = 0 },
-            .p416be => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 8, .big_endian = true, ._pad = 0 },
-            .rgb24 => .{ .layout = .interleaved, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 0, .big_endian = false, ._pad = 0 },
-            .rgba => .{ .layout = .interleaved, .component_count = 4, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 0, .big_endian = false, ._pad = 0 },
+            .gray8 => .{ .layout = .planar, .component_count = 1, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 0, .big_endian = false, .msb_aligned = false, ._pad = 0 },
+            .yuv420p => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 0, .big_endian = false, .msb_aligned = false, ._pad = 0 },
+            .yuv422p => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 0, .big_endian = false, .msb_aligned = false, ._pad = 0 },
+            .yuv444p => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 0, .big_endian = false, .msb_aligned = false, ._pad = 0 },
+            .gray10le => .{ .layout = .planar, .component_count = 1, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = false, .msb_aligned = false, ._pad = 0 },
+            .gray10be => .{ .layout = .planar, .component_count = 1, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = true, .msb_aligned = false, ._pad = 0 },
+            .yuv420p10le => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 2, .big_endian = false, .msb_aligned = false, ._pad = 0 },
+            .yuv420p10be => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 2, .big_endian = true, .msb_aligned = false, ._pad = 0 },
+            .yuv422p10le => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = false, .msb_aligned = false, ._pad = 0 },
+            .yuv422p10be => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = true, .msb_aligned = false, ._pad = 0 },
+            .yuv444p10le => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = false, .msb_aligned = false, ._pad = 0 },
+            .yuv444p10be => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = true, .msb_aligned = false, ._pad = 0 },
+            .gray12le => .{ .layout = .planar, .component_count = 1, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 4, .big_endian = false, .msb_aligned = false, ._pad = 0 },
+            .gray12be => .{ .layout = .planar, .component_count = 1, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 4, .big_endian = true, .msb_aligned = false, ._pad = 0 },
+            .yuv420p12le => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 4, .big_endian = false, .msb_aligned = false, ._pad = 0 },
+            .yuv420p12be => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 4, .big_endian = true, .msb_aligned = false, ._pad = 0 },
+            .yuv422p12le => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 4, .big_endian = false, .msb_aligned = false, ._pad = 0 },
+            .yuv422p12be => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 4, .big_endian = true, .msb_aligned = false, ._pad = 0 },
+            .yuv444p12le => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 4, .big_endian = false, .msb_aligned = false, ._pad = 0 },
+            .yuv444p12be => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 4, .big_endian = true, .msb_aligned = false, ._pad = 0 },
+            .gray10msble => .{ .layout = .planar, .component_count = 1, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = false, .msb_aligned = true, ._pad = 0 },
+            .gray10msbbe => .{ .layout = .planar, .component_count = 1, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = true, .msb_aligned = true, ._pad = 0 },
+            .yuv420p10msble => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 2, .big_endian = false, .msb_aligned = true, ._pad = 0 },
+            .yuv420p10msbbe => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 2, .big_endian = true, .msb_aligned = true, ._pad = 0 },
+            .yuv422p10msble => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = false, .msb_aligned = true, ._pad = 0 },
+            .yuv422p10msbbe => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = true, .msb_aligned = true, ._pad = 0 },
+            .yuv444p10msble => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = false, .msb_aligned = true, ._pad = 0 },
+            .yuv444p10msbbe => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = true, .msb_aligned = true, ._pad = 0 },
+            .gray12msble => .{ .layout = .planar, .component_count = 1, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 4, .big_endian = false, .msb_aligned = true, ._pad = 0 },
+            .gray12msbbe => .{ .layout = .planar, .component_count = 1, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 4, .big_endian = true, .msb_aligned = true, ._pad = 0 },
+            .yuv420p12msble => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 4, .big_endian = false, .msb_aligned = true, ._pad = 0 },
+            .yuv420p12msbbe => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 4, .big_endian = true, .msb_aligned = true, ._pad = 0 },
+            .yuv422p12msble => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 4, .big_endian = false, .msb_aligned = true, ._pad = 0 },
+            .yuv422p12msbbe => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 4, .big_endian = true, .msb_aligned = true, ._pad = 0 },
+            .yuv444p12msble => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 4, .big_endian = false, .msb_aligned = true, ._pad = 0 },
+            .yuv444p12msbbe => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 4, .big_endian = true, .msb_aligned = true, ._pad = 0 },
+            .gray16le => .{ .layout = .planar, .component_count = 1, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 8, .big_endian = false, .msb_aligned = false, ._pad = 0 },
+            .gray16be => .{ .layout = .planar, .component_count = 1, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 8, .big_endian = true, .msb_aligned = false, ._pad = 0 },
+            .yuv420p16le => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 8, .big_endian = false, .msb_aligned = false, ._pad = 0 },
+            .yuv420p16be => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 8, .big_endian = true, .msb_aligned = false, ._pad = 0 },
+            .yuv422p16le => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 8, .big_endian = false, .msb_aligned = false, ._pad = 0 },
+            .yuv422p16be => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 8, .big_endian = true, .msb_aligned = false, ._pad = 0 },
+            .yuv444p16le => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 8, .big_endian = false, .msb_aligned = false, ._pad = 0 },
+            .yuv444p16be => .{ .layout = .planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 8, .big_endian = true, .msb_aligned = false, ._pad = 0 },
+            .nv12 => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 0, .big_endian = false, .msb_aligned = false, ._pad = 0 },
+            .p010le => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 2, .big_endian = false, .msb_aligned = true, ._pad = 0 },
+            .p010be => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 2, .big_endian = true, .msb_aligned = true, ._pad = 0 },
+            .p012le => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 4, .big_endian = false, .msb_aligned = true, ._pad = 0 },
+            .p012be => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 4, .big_endian = true, .msb_aligned = true, ._pad = 0 },
+            .p016le => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 8, .big_endian = false, .msb_aligned = false, ._pad = 0 },
+            .p016be => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 8, .big_endian = true, .msb_aligned = false, ._pad = 0 },
+            .nv16 => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 0, .big_endian = false, .msb_aligned = false, ._pad = 0 },
+            .p210le => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = false, .msb_aligned = true, ._pad = 0 },
+            .p210be => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = true, .msb_aligned = true, ._pad = 0 },
+            .p212le => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 4, .big_endian = false, .msb_aligned = true, ._pad = 0 },
+            .p212be => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 4, .big_endian = true, .msb_aligned = true, ._pad = 0 },
+            .p216le => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 8, .big_endian = false, .msb_aligned = false, ._pad = 0 },
+            .p216be => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 8, .big_endian = true, .msb_aligned = false, ._pad = 0 },
+            .nv24 => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 0, .big_endian = false, .msb_aligned = false, ._pad = 0 },
+            .p410le => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = false, .msb_aligned = true, ._pad = 0 },
+            .p410be => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = true, .msb_aligned = true, ._pad = 0 },
+            .p412le => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 4, .big_endian = false, .msb_aligned = true, ._pad = 0 },
+            .p412be => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 4, .big_endian = true, .msb_aligned = true, ._pad = 0 },
+            .p416le => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 8, .big_endian = false, .msb_aligned = false, ._pad = 0 },
+            .p416be => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 8, .big_endian = true, .msb_aligned = false, ._pad = 0 },
+            .rgb24 => .{ .layout = .interleaved, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 0, .big_endian = false, .msb_aligned = false, ._pad = 0 },
+            .rgba => .{ .layout = .interleaved, .component_count = 4, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 0, .big_endian = false, .msb_aligned = false, ._pad = 0 },
         };
     }
 };
@@ -439,11 +539,16 @@ test "PixelFormat.descriptor: plane count and sample size" {
 
     try testing.expectEqual(1, PixelFormat.yuv420p.descriptor().bytesPerSample());
     try testing.expectEqual(2, PixelFormat.yuv420p10be.descriptor().bytesPerSample());
+
+    try testing.expect(PixelFormat.p010le.descriptor().msb_aligned);
+    try testing.expect(PixelFormat.yuv420p10msble.descriptor().msb_aligned);
+    try testing.expect(!PixelFormat.yuv420p10le.descriptor().msb_aligned);
+    try testing.expect(!PixelFormat.p016le.descriptor().msb_aligned);
 }
 
 test "PixelFormat: native aliases follow host endianness" {
     const native_big = builtin.cpu.arch.endian() == .big;
-    inline for (.{ PixelFormat.gray10, PixelFormat.yuv420p10, PixelFormat.yuv422p10, PixelFormat.yuv444p10, PixelFormat.gray12, PixelFormat.yuv420p12, PixelFormat.yuv422p12, PixelFormat.yuv444p12, PixelFormat.p010, PixelFormat.p012, PixelFormat.p016, PixelFormat.p210, PixelFormat.p216, PixelFormat.p410, PixelFormat.p416 }) |pixel_format| {
+    inline for (.{ PixelFormat.gray10, PixelFormat.yuv420p10, PixelFormat.yuv422p10, PixelFormat.yuv444p10, PixelFormat.gray12, PixelFormat.yuv420p12, PixelFormat.yuv422p12, PixelFormat.yuv444p12, PixelFormat.p010, PixelFormat.p012, PixelFormat.p016, PixelFormat.p210, PixelFormat.p216, PixelFormat.p410, PixelFormat.p416, PixelFormat.gray16, PixelFormat.yuv420p16, PixelFormat.yuv422p16, PixelFormat.yuv444p16, PixelFormat.p212, PixelFormat.p412, PixelFormat.gray10msb, PixelFormat.yuv420p10msb, PixelFormat.yuv422p10msb, PixelFormat.yuv444p10msb, PixelFormat.gray12msb, PixelFormat.yuv420p12msb, PixelFormat.yuv422p12msb, PixelFormat.yuv444p12msb }) |pixel_format| {
         try testing.expectEqual(native_big, pixel_format.descriptor().big_endian);
     }
 }
