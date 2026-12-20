@@ -62,9 +62,9 @@ pub fn init(count: u32) DPB {
 pub fn acquireSlot(dpb: *DPB) ?u32 {
     const index = @ctz(~(dpb.ref_mask | dpb.output_mask | dpb.flush_output));
     if (index < dpb.slots_count) return index;
-    if (dpb.output_mask == 0) {
+    if ((dpb.output_mask | dpb.flush_output) == 0) {
         dpb.releaseRef();
-        return @ctz(~(dpb.ref_mask | dpb.output_mask));
+        return @ctz(~(dpb.ref_mask | dpb.output_mask | dpb.flush_output));
     }
     return null;
 }
