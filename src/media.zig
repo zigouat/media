@@ -29,31 +29,85 @@ pub const Rational = struct {
 ///
 /// The list is not exhaustive and can be extended.
 pub const PixelFormat = enum(u8) {
+    /// Unknown or unset format: no planes.
     unknown,
+    /// Y, 8bpp: one plane of 8-bit luma samples.
     gray8,
+    /// Planar YUV 4:2:0, 12bpp: Y plane, then Cb and Cr planes with one sample per 2x2 Y samples.
     yuv420p,
+    /// Planar YUV 4:2:2, 16bpp: Y plane, then Cb and Cr planes with one sample per 2x1 Y samples.
     yuv422p,
+    /// Planar YUV 4:4:4, 24bpp: Y, Cb and Cr planes, all full resolution.
     yuv444p,
+    /// Y, 16bpp: one plane of 10-bit luma in the low bits of little-endian u16.
     gray10le,
+    /// Y, 16bpp: one plane of 10-bit luma in the low bits of big-endian u16.
     gray10be,
+    /// Planar YUV 4:2:0, 24bpp: like `yuv420p`, 10-bit samples in the low bits of little-endian u16.
     yuv420p10le,
+    /// Planar YUV 4:2:0, 24bpp: like `yuv420p`, 10-bit samples in the low bits of big-endian u16.
     yuv420p10be,
+    /// Planar YUV 4:2:2, 32bpp: like `yuv422p`, 10-bit samples in the low bits of little-endian u16.
     yuv422p10le,
+    /// Planar YUV 4:2:2, 32bpp: like `yuv422p`, 10-bit samples in the low bits of big-endian u16.
     yuv422p10be,
+    /// Planar YUV 4:4:4, 48bpp: like `yuv444p`, 10-bit samples in the low bits of little-endian u16.
     yuv444p10le,
+    /// Planar YUV 4:4:4, 48bpp: like `yuv444p`, 10-bit samples in the low bits of big-endian u16.
     yuv444p10be,
+    /// Y, 16bpp: one plane of 12-bit luma in the low bits of little-endian u16.
     gray12le,
+    /// Y, 16bpp: one plane of 12-bit luma in the low bits of big-endian u16.
     gray12be,
+    /// Planar YUV 4:2:0, 24bpp: like `yuv420p`, 12-bit samples in the low bits of little-endian u16.
     yuv420p12le,
+    /// Planar YUV 4:2:0, 24bpp: like `yuv420p`, 12-bit samples in the low bits of big-endian u16.
     yuv420p12be,
+    /// Planar YUV 4:2:2, 32bpp: like `yuv422p`, 12-bit samples in the low bits of little-endian u16.
     yuv422p12le,
+    /// Planar YUV 4:2:2, 32bpp: like `yuv422p`, 12-bit samples in the low bits of big-endian u16.
     yuv422p12be,
+    /// Planar YUV 4:4:4, 48bpp: like `yuv444p`, 12-bit samples in the low bits of little-endian u16.
     yuv444p12le,
+    /// Planar YUV 4:4:4, 48bpp: like `yuv444p`, 12-bit samples in the low bits of big-endian u16.
     yuv444p12be,
+    /// Semi-planar YUV 4:2:0, 12bpp: Y plane, then one plane of interleaved CbCr pairs, one pair per 2x2 Y samples.
     nv12,
+    /// Semi-planar YUV 4:2:2, 16bpp: Y plane, then one plane of interleaved CbCr pairs, one pair per 2x1 Y samples.
+    nv16,
+    /// Semi-planar YUV 4:4:4, 24bpp: Y plane, then one plane of interleaved CbCr pairs, one pair per Y sample.
+    nv24,
+    /// Semi-planar YUV 4:2:0, 24bpp: like `nv12`, 10-bit samples in the high bits of little-endian u16.
     p010le,
+    /// Semi-planar YUV 4:2:0, 24bpp: like `nv12`, 10-bit samples in the high bits of big-endian u16.
     p010be,
+    /// Semi-planar YUV 4:2:0, 24bpp: like `nv12`, 12-bit samples in the high bits of little-endian u16.
+    p012le,
+    /// Semi-planar YUV 4:2:0, 24bpp: like `nv12`, 12-bit samples in the high bits of big-endian u16.
+    p012be,
+    /// Semi-planar YUV 4:2:0, 24bpp: like `nv12`, 16-bit samples in little-endian u16.
+    p016le,
+    /// Semi-planar YUV 4:2:0, 24bpp: like `nv12`, 16-bit samples in big-endian u16.
+    p016be,
+    /// Semi-planar YUV 4:2:2, 32bpp: like `nv16`, 10-bit samples in the high bits of little-endian u16.
+    p210le,
+    /// Semi-planar YUV 4:2:2, 32bpp: like `nv16`, 10-bit samples in the high bits of big-endian u16.
+    p210be,
+    /// Semi-planar YUV 4:2:2, 32bpp: like `nv16`, 16-bit samples in little-endian u16.
+    p216le,
+    /// Semi-planar YUV 4:2:2, 32bpp: like `nv16`, 16-bit samples in big-endian u16.
+    p216be,
+    /// Semi-planar YUV 4:4:4, 48bpp: like `nv24`, 10-bit samples in the high bits of little-endian u16.
+    p410le,
+    /// Semi-planar YUV 4:4:4, 48bpp: like `nv24`, 10-bit samples in the high bits of big-endian u16.
+    p410be,
+    /// Semi-planar YUV 4:4:4, 48bpp: like `nv24`, 16-bit samples in little-endian u16.
+    p416le,
+    /// Semi-planar YUV 4:4:4, 48bpp: like `nv24`, 16-bit samples in big-endian u16.
+    p416be,
+    /// Packed RGB 8:8:8, 24bpp: one plane of R, G, B bytes per pixel.
     rgb24,
+    /// Packed RGBA 8:8:8:8, 32bpp: one plane of R, G, B, A bytes per pixel.
     rgba,
 
     pub const gray10: PixelFormat = native(.gray10le, .gray10be);
@@ -65,6 +119,12 @@ pub const PixelFormat = enum(u8) {
     pub const yuv422p12: PixelFormat = native(.yuv422p12le, .yuv422p12be);
     pub const yuv444p12: PixelFormat = native(.yuv444p12le, .yuv444p12be);
     pub const p010: PixelFormat = native(.p010le, .p010be);
+    pub const p012: PixelFormat = native(.p012le, .p012be);
+    pub const p016: PixelFormat = native(.p016le, .p016be);
+    pub const p210: PixelFormat = native(.p210le, .p210be);
+    pub const p216: PixelFormat = native(.p216le, .p216be);
+    pub const p410: PixelFormat = native(.p410le, .p410be);
+    pub const p416: PixelFormat = native(.p416le, .p416be);
 
     fn native(little: PixelFormat, big: PixelFormat) PixelFormat {
         return switch (builtin.cpu.arch.endian()) {
@@ -141,6 +201,20 @@ pub const PixelFormat = enum(u8) {
             .nv12 => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 0, .big_endian = false, ._pad = 0 },
             .p010le => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 2, .big_endian = false, ._pad = 0 },
             .p010be => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 2, .big_endian = true, ._pad = 0 },
+            .p012le => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 4, .big_endian = false, ._pad = 0 },
+            .p012be => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 4, .big_endian = true, ._pad = 0 },
+            .p016le => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 8, .big_endian = false, ._pad = 0 },
+            .p016be => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 1, .bit_depth_minus8 = 8, .big_endian = true, ._pad = 0 },
+            .nv16 => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 0, .big_endian = false, ._pad = 0 },
+            .p210le => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = false, ._pad = 0 },
+            .p210be => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = true, ._pad = 0 },
+            .p216le => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 8, .big_endian = false, ._pad = 0 },
+            .p216be => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 8, .big_endian = true, ._pad = 0 },
+            .nv24 => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 0, .big_endian = false, ._pad = 0 },
+            .p410le => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = false, ._pad = 0 },
+            .p410be => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = true, ._pad = 0 },
+            .p416le => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 8, .big_endian = false, ._pad = 0 },
+            .p416be => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 8, .big_endian = true, ._pad = 0 },
             .rgb24 => .{ .layout = .interleaved, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 0, .big_endian = false, ._pad = 0 },
             .rgba => .{ .layout = .interleaved, .component_count = 4, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 0, .big_endian = false, ._pad = 0 },
         };
@@ -369,7 +443,7 @@ test "PixelFormat.descriptor: plane count and sample size" {
 
 test "PixelFormat: native aliases follow host endianness" {
     const native_big = builtin.cpu.arch.endian() == .big;
-    inline for (.{ PixelFormat.gray10, PixelFormat.yuv420p10, PixelFormat.yuv422p10, PixelFormat.yuv444p10, PixelFormat.gray12, PixelFormat.yuv420p12, PixelFormat.yuv422p12, PixelFormat.yuv444p12, PixelFormat.p010 }) |pixel_format| {
+    inline for (.{ PixelFormat.gray10, PixelFormat.yuv420p10, PixelFormat.yuv422p10, PixelFormat.yuv444p10, PixelFormat.gray12, PixelFormat.yuv420p12, PixelFormat.yuv422p12, PixelFormat.yuv444p12, PixelFormat.p010, PixelFormat.p012, PixelFormat.p016, PixelFormat.p210, PixelFormat.p216, PixelFormat.p410, PixelFormat.p416 }) |pixel_format| {
         try testing.expectEqual(native_big, pixel_format.descriptor().big_endian);
     }
 }
