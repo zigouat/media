@@ -6,6 +6,11 @@ pub const BroadcastChannel = @import("broadcast_channel.zig").BroadcastChannel;
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 
+/// A special value indicating that a packet's PTS is not set or unkonwm.
+///
+/// Equivalent to ffmpeg's AV_NOPTS_VALUE.
+pub const no_pts: i64 = std.math.minInt(i64);
+
 pub const Rational = struct {
     num: u64,
     den: u64,
