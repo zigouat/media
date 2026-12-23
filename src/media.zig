@@ -1,5 +1,6 @@
 pub const codecs = @import("codecs.zig");
 pub const io = @import("io.zig");
+pub const v4l2 = @import("v4l2.zig");
 pub const BufferPoolAllocator = @import("buffer_pool_allocator.zig").BufferPoolAllocator;
 pub const BroadcastChannel = @import("broadcast_channel.zig").BroadcastChannel;
 
@@ -228,7 +229,6 @@ pub const PixelFormat = enum(u8) {
             interleaved,
         };
 
-        /// Descriptor of `PixelFormat.unknown`: no planes, no components.
         pub const none: Descriptor = @fromBackingInt(0);
 
         /// Number of planes of the format.
@@ -324,6 +324,7 @@ pub const PixelFormat = enum(u8) {
 /// Enumeration of supported media codecs. This is not exhaustive and can be extended as needed.
 pub const Codec = enum {
     unknown,
+    raw,
     // Video
     h264,
     h265,
