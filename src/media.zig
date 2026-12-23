@@ -690,4 +690,5 @@ test {
     std.testing.refAllDecls(@This());
     _ = @import("codecs.zig");
     _ = @import("broadcast_channel.zig");
+    _ = @import("v4l2.zig");
 }
