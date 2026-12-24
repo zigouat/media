@@ -166,6 +166,48 @@ pub const PixelFormat = enum(u8) {
     rgb24,
     /// Packed RGBA 8:8:8:8, 32bpp: one plane of R, G, B, A bytes per pixel.
     rgba,
+    /// Packed BGR 8:8:8, 24bpp: one plane of B, G, R bytes per pixel.
+    bgr24,
+    /// Packed BGRA 8:8:8:8, 32bpp: one plane of B, G, R, A bytes per pixel.
+    bgra,
+    /// Packed ARGB 8:8:8:8, 32bpp: one plane of A, R, G, B bytes per pixel.
+    argb,
+    /// Packed ABGR 8:8:8:8, 32bpp: one plane of A, B, G, R bytes per pixel.
+    abgr,
+    /// Packed RGB 8:8:8, 32bpp: one plane of R, G, B bytes and one unused byte per pixel.
+    rgbx,
+    /// Packed BGR 8:8:8, 32bpp: one plane of B, G, R bytes and one unused byte per pixel.
+    bgrx,
+    /// Packed RGB 8:8:8, 32bpp: one plane of one unused byte and R, G, B bytes per pixel.
+    xrgb,
+    /// Packed BGR 8:8:8, 32bpp: one plane of one unused byte and B, G, R bytes per pixel.
+    xbgr,
+    /// Packed YUV 4:2:2, 16bpp: one plane of Y0, Cb, Y1, Cr bytes per 2 pixels.
+    yuyv422,
+    /// Packed YUV 4:2:2, 16bpp: one plane of Y0, Cr, Y1, Cb bytes per 2 pixels.
+    yvyu422,
+    /// Packed YUV 4:2:2, 16bpp: one plane of Cb, Y0, Cr, Y1 bytes per 2 pixels.
+    uyvy422,
+    /// Packed YUV 4:2:2, 16bpp: one plane of Cr, Y0, Cb, Y1 bytes per 2 pixels.
+    vyuy422,
+    /// Packed YUV 4:2:2, 32bpp: like `yuyv422`, 10-bit samples in the high bits of little-endian u16.
+    y210le,
+    /// Packed YUV 4:2:2, 32bpp: like `yuyv422`, 10-bit samples in the high bits of big-endian u16.
+    y210be,
+    /// Packed YUV 4:2:2, 32bpp: like `yuyv422`, 12-bit samples in the high bits of little-endian u16.
+    y212le,
+    /// Packed YUV 4:2:2, 32bpp: like `yuyv422`, 12-bit samples in the high bits of big-endian u16.
+    y212be,
+    /// Packed YUV 4:2:2, 32bpp: like `yuyv422`, 16-bit samples in little-endian u16.
+    y216le,
+    /// Packed YUV 4:2:2, 32bpp: like `yuyv422`, 16-bit samples in big-endian u16.
+    y216be,
+    /// Packed YUVA 4:4:4:4, 32bpp: one plane of A, Y, Cb, Cr bytes per pixel.
+    ayuv,
+    /// Packed YUVA 4:4:4:4, 32bpp: one plane of Cr, Cb, Y, A bytes per pixel.
+    vuya,
+    /// Packed YUV 4:4:4, 32bpp: one plane of Cr, Cb, Y bytes and one unused byte per pixel.
+    vuyx,
 
     pub const gray10: PixelFormat = native(.gray10le, .gray10be);
     pub const yuv420p10: PixelFormat = native(.yuv420p10le, .yuv420p10be);
@@ -196,6 +238,9 @@ pub const PixelFormat = enum(u8) {
     pub const yuv444p16: PixelFormat = native(.yuv444p16le, .yuv444p16be);
     pub const p212: PixelFormat = native(.p212le, .p212be);
     pub const p412: PixelFormat = native(.p412le, .p412be);
+    pub const y210: PixelFormat = native(.y210le, .y210be);
+    pub const y212: PixelFormat = native(.y212le, .y212be);
+    pub const y216: PixelFormat = native(.y216le, .y216be);
 
     fn native(little: PixelFormat, big: PixelFormat) PixelFormat {
         return switch (builtin.cpu.arch.endian()) {
@@ -207,7 +252,9 @@ pub const PixelFormat = enum(u8) {
     /// Memory layout of a pixel format, in the spirit of FFmpeg's AVPixFmtDescriptor.
     pub const Descriptor = packed struct(u16) {
         layout: Layout,
-        /// Color components: 1 (gray), 3 (YUV or RGB) or 4 (RGBA). 0 only for `unknown`.
+        /// Components per pixel: 1 (gray), 3 (YUV or RGB) or 4 (with alpha or an unused padding byte).
+        ///
+        /// 0 only for `unknown`.
         component_count: u3,
         /// Horizontal chroma subsampling shift: chroma width is `width >> log2_chroma_w`, rounded up.
         log2_chroma_w: u1,
@@ -317,6 +364,16 @@ pub const PixelFormat = enum(u8) {
             .p416be => .{ .layout = .semi_planar, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 8, .big_endian = true, .msb_aligned = false, ._pad = 0 },
             .rgb24 => .{ .layout = .interleaved, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 0, .big_endian = false, .msb_aligned = false, ._pad = 0 },
             .rgba => .{ .layout = .interleaved, .component_count = 4, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 0, .big_endian = false, .msb_aligned = false, ._pad = 0 },
+            .bgr24 => .{ .layout = .interleaved, .component_count = 3, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 0, .big_endian = false, .msb_aligned = false, ._pad = 0 },
+            .bgra, .argb, .abgr, .rgbx, .bgrx, .xrgb, .xbgr => .{ .layout = .interleaved, .component_count = 4, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 0, .big_endian = false, .msb_aligned = false, ._pad = 0 },
+            .yuyv422, .yvyu422, .uyvy422, .vyuy422 => .{ .layout = .interleaved, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 0, .big_endian = false, .msb_aligned = false, ._pad = 0 },
+            .y210le => .{ .layout = .interleaved, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = false, .msb_aligned = true, ._pad = 0 },
+            .y210be => .{ .layout = .interleaved, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 2, .big_endian = true, .msb_aligned = true, ._pad = 0 },
+            .y212le => .{ .layout = .interleaved, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 4, .big_endian = false, .msb_aligned = true, ._pad = 0 },
+            .y212be => .{ .layout = .interleaved, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 4, .big_endian = true, .msb_aligned = true, ._pad = 0 },
+            .y216le => .{ .layout = .interleaved, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 8, .big_endian = false, .msb_aligned = false, ._pad = 0 },
+            .y216be => .{ .layout = .interleaved, .component_count = 3, .log2_chroma_w = 1, .log2_chroma_h = 0, .bit_depth_minus8 = 8, .big_endian = true, .msb_aligned = false, ._pad = 0 },
+            .ayuv, .vuya, .vuyx => .{ .layout = .interleaved, .component_count = 4, .log2_chroma_w = 0, .log2_chroma_h = 0, .bit_depth_minus8 = 0, .big_endian = false, .msb_aligned = false, ._pad = 0 },
         };
     }
 };
@@ -549,7 +606,7 @@ test "PixelFormat.descriptor: plane count and sample size" {
 
 test "PixelFormat: native aliases follow host endianness" {
     const native_big = builtin.cpu.arch.endian() == .big;
-    inline for (.{ PixelFormat.gray10, PixelFormat.yuv420p10, PixelFormat.yuv422p10, PixelFormat.yuv444p10, PixelFormat.gray12, PixelFormat.yuv420p12, PixelFormat.yuv422p12, PixelFormat.yuv444p12, PixelFormat.p010, PixelFormat.p012, PixelFormat.p016, PixelFormat.p210, PixelFormat.p216, PixelFormat.p410, PixelFormat.p416, PixelFormat.gray16, PixelFormat.yuv420p16, PixelFormat.yuv422p16, PixelFormat.yuv444p16, PixelFormat.p212, PixelFormat.p412, PixelFormat.gray10msb, PixelFormat.yuv420p10msb, PixelFormat.yuv422p10msb, PixelFormat.yuv444p10msb, PixelFormat.gray12msb, PixelFormat.yuv420p12msb, PixelFormat.yuv422p12msb, PixelFormat.yuv444p12msb }) |pixel_format| {
+    inline for (.{ PixelFormat.gray10, PixelFormat.yuv420p10, PixelFormat.yuv422p10, PixelFormat.yuv444p10, PixelFormat.gray12, PixelFormat.yuv420p12, PixelFormat.yuv422p12, PixelFormat.yuv444p12, PixelFormat.p010, PixelFormat.p012, PixelFormat.p016, PixelFormat.p210, PixelFormat.p216, PixelFormat.p410, PixelFormat.p416, PixelFormat.gray16, PixelFormat.yuv420p16, PixelFormat.yuv422p16, PixelFormat.yuv444p16, PixelFormat.p212, PixelFormat.p412, PixelFormat.gray10msb, PixelFormat.yuv420p10msb, PixelFormat.yuv422p10msb, PixelFormat.yuv444p10msb, PixelFormat.gray12msb, PixelFormat.yuv420p12msb, PixelFormat.yuv422p12msb, PixelFormat.yuv444p12msb, PixelFormat.y210, PixelFormat.y212, PixelFormat.y216 }) |pixel_format| {
         try testing.expectEqual(native_big, pixel_format.descriptor().big_endian);
     }
 }
