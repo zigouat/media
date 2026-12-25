@@ -1,3 +1,5 @@
+const std = @import("std");
+
 pub const SelTarget = enum(u32) {
     crop = 0x0000,
     crop_default = 0x0001,
@@ -26,4 +28,6 @@ pub const Edid = extern struct {
     blocks: u32,
     reserved: [5]u32,
     edid: ?[*]u8,
+
+    pub const init: Edid = std.mem.zeroes(Edid);
 };

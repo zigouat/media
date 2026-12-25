@@ -1,4 +1,5 @@
 const std = @import("std");
+const linux = std.os.linux;
 
 pub const uapi = @import("v4l2/uapi.zig");
 
@@ -20,7 +21,7 @@ pub const IoctlError = error{
     IoctlFailed,
 };
 
-pub fn ioctl(fd: std.os.linux.fd_t, comptime request: Ioctl, arg: ArgPtr(request)) IoctlError!void {
+pub fn ioctl(fd: linux.fd_t, comptime request: Ioctl, arg: ArgPtr(request)) IoctlError!void {
     const addr: usize = if (ArgPtr(request) == void) 0 else @intFromPtr(arg);
     while (true) {
         const rc = std.os.linux.ioctl(fd, @backingInt(request), addr);
@@ -35,6 +36,88 @@ pub fn ioctl(fd: std.os.linux.fd_t, comptime request: Ioctl, arg: ArgPtr(request
         }
     }
 }
+
+pub fn queryCapabilities(fd: linux.fd_t) IoctlError!Capability {
+    var cap: Capability = undefined;
+    try ioctl(fd, .querycap, &cap);
+    return cap;
+}
+
+pub const FormatIterator = struct {
+    fd: linux.fd_t,
+    buf_type: uapi.BufType,
+    index: u32,
+
+    pub fn init(fd: linux.fd_t, buf_type: uapi.BufType) FormatIterator {
+        return FormatIterator{ .fd = fd, .buf_type = buf_type, .index = 0 };
+    }
+
+    pub fn next(it: *FormatIterator) IoctlError!?uapi.FmtDesc {
+        var desc: uapi.FmtDesc = .init;
+        desc.index = it.index;
+        desc.type = it.buf_type;
+
+        ioctl(it.fd, .enum_fmt, &desc) catch |err| switch (err) {
+            error.InvalidArgument => return null,
+            else => return err,
+        };
+
+        it.index += 1;
+        return desc;
+    }
+};
+
+pub const FrameSizeIterator = struct {
+    fd: linux.fd_t,
+    pixelformat: uapi.PixelFormat,
+    index: u32,
+
+    pub fn init(fd: linux.fd_t, pixelformat: uapi.PixelFormat) FrameSizeIterator {
+        return FrameSizeIterator{ .fd = fd, .pixelformat = pixelformat, .index = 0 };
+    }
+
+    pub fn next(it: *FrameSizeIterator) IoctlError!?uapi.FrmsizeEnum {
+        var desc: uapi.FrmsizeEnum = .init;
+        desc.index = it.index;
+        desc.pixel_format = it.pixelformat;
+
+        ioctl(it.fd, .enum_framesizes, &desc) catch |err| switch (err) {
+            error.InvalidArgument => return null,
+            else => return err,
+        };
+
+        it.index += 1;
+        return desc;
+    }
+};
+
+pub const FrameIntervalIterator = struct {
+    fd: linux.fd_t,
+    pixelformat: uapi.PixelFormat,
+    width: u32,
+    height: u32,
+    index: u32,
+
+    pub fn init(fd: linux.fd_t, pixelformat: uapi.PixelFormat, width: u32, height: u32) FrameIntervalIterator {
+        return FrameIntervalIterator{ .fd = fd, .pixelformat = pixelformat, .width = width, .height = height, .index = 0 };
+    }
+
+    pub fn next(it: *FrameIntervalIterator) IoctlError!?uapi.FrmivalEnum {
+        var desc: uapi.FrmivalEnum = .init;
+        desc.index = it.index;
+        desc.pixel_format = it.pixelformat;
+        desc.width = it.width;
+        desc.height = it.height;
+
+        ioctl(it.fd, .enum_frameintervals, &desc) catch |err| switch (err) {
+            error.InvalidArgument => return null,
+            else => return err,
+        };
+
+        it.index += 1;
+        return desc;
+    }
+};
 
 fn ArgPtr(comptime request: Ioctl) type {
     const T = ArgType(request);

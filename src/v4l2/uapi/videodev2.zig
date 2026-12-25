@@ -23,16 +23,22 @@ pub const Rect = extern struct {
     top: i32,
     width: u32,
     height: u32,
+
+    pub const init: Rect = std.mem.zeroes(Rect);
 };
 
 pub const Fract = extern struct {
     numerator: u32,
     denominator: u32,
+
+    pub const init: Fract = std.mem.zeroes(Fract);
 };
 
 pub const Area = extern struct {
     width: u32,
     height: u32,
+
+    pub const init: Area = std.mem.zeroes(Area);
 };
 
 pub const Capability = extern struct {
@@ -43,6 +49,8 @@ pub const Capability = extern struct {
     capabilities: CapabilityFlags,
     device_caps: CapabilityFlags,
     reserved: [3]u32,
+
+    pub const init: Capability = std.mem.zeroes(Capability);
 };
 
 pub const CapabilityFlags = packed struct(u32) {
@@ -96,6 +104,8 @@ pub const PixFormat = extern struct {
     },
     quantization: Quantization,
     xfer_func: XferFunc,
+
+    pub const init: PixFormat = std.mem.zeroes(PixFormat);
 };
 
 pub const pix_fmt_priv_magic: u32 = 0xfeedcafe;
@@ -120,6 +130,8 @@ pub const FmtDesc = extern struct {
     pixelformat: PixelFormat,
     mbus_code: u32,
     reserved: [3]u32,
+
+    pub const init: FmtDesc = std.mem.zeroes(FmtDesc);
 };
 
 pub const FmtFlags = packed struct(u32) {
@@ -141,6 +153,8 @@ pub const fmtdesc_flag_enum_all: u32 = 0x80000000;
 pub const FrmsizeDiscrete = extern struct {
     width: u32,
     height: u32,
+
+    pub const init: FrmsizeDiscrete = std.mem.zeroes(FrmsizeDiscrete);
 };
 
 pub const FrmsizeStepwise = extern struct {
@@ -150,6 +164,8 @@ pub const FrmsizeStepwise = extern struct {
     min_height: u32,
     max_height: u32,
     step_height: u32,
+
+    pub const init: FrmsizeStepwise = std.mem.zeroes(FrmsizeStepwise);
 };
 
 pub const FrmsizeEnum = extern struct {
@@ -161,12 +177,16 @@ pub const FrmsizeEnum = extern struct {
         stepwise: FrmsizeStepwise,
     },
     reserved: [2]u32,
+
+    pub const init: FrmsizeEnum = std.mem.zeroes(FrmsizeEnum);
 };
 
 pub const FrmivalStepwise = extern struct {
     min: Fract,
     max: Fract,
     step: Fract,
+
+    pub const init: FrmivalStepwise = std.mem.zeroes(FrmivalStepwise);
 };
 
 pub const FrmivalEnum = extern struct {
@@ -180,6 +200,8 @@ pub const FrmivalEnum = extern struct {
         stepwise: FrmivalStepwise,
     },
     reserved: [2]u32,
+
+    pub const init: FrmivalEnum = std.mem.zeroes(FrmivalEnum);
 };
 
 pub const Timecode = extern struct {
@@ -190,6 +212,8 @@ pub const Timecode = extern struct {
     minutes: u8,
     hours: u8,
     userbits: [4]u8,
+
+    pub const init: Timecode = std.mem.zeroes(Timecode);
 };
 
 pub const TimecodeType = enum(u32) {
@@ -222,6 +246,8 @@ pub const JpegCompression = extern struct {
     COM_len: i32,
     COM_data: [60]u8,
     jpeg_markers: JpegMarkers,
+
+    pub const init: JpegCompression = std.mem.zeroes(JpegCompression);
 };
 
 pub const JpegMarkers = packed struct(u32) {
@@ -241,6 +267,8 @@ pub const RequestBuffers = extern struct {
     capabilities: BufCapFlags,
     flags: MemoryFlags,
     reserved: [3]u8,
+
+    pub const init: RequestBuffers = std.mem.zeroes(RequestBuffers);
 };
 
 pub const MemoryFlags = packed struct(u8) {
@@ -271,6 +299,8 @@ pub const Plane = extern struct {
     },
     data_offset: u32,
     reserved: [11]u32,
+
+    pub const init: Plane = std.mem.zeroes(Plane);
 };
 
 pub const Buffer = extern struct {
@@ -286,7 +316,7 @@ pub const Buffer = extern struct {
     m: extern union {
         offset: u32,
         userptr: usize,
-        planes: ?[*]Plane,
+        planes: [*]Plane,
         fd: i32,
     },
     length: u32,
@@ -295,6 +325,13 @@ pub const Buffer = extern struct {
         request_fd: i32,
         reserved: u32,
     },
+
+    pub const init: Buffer = std.mem.zeroes(Buffer);
+
+    /// Planes of a multi-planar buffer: `m.planes` bounded by `length`, the plane count for `*_mplane` buffer types.
+    pub fn planes(buffer: *const Buffer) []Plane {
+        return buffer.m.planes[0..buffer.length];
+    }
 };
 
 pub fn timevalToNs(tv: *const linux.timeval) u64 {
@@ -346,6 +383,8 @@ pub const ExportBuffer = extern struct {
     flags: linux.O,
     fd: i32,
     reserved: [11]u32,
+
+    pub const init: ExportBuffer = std.mem.zeroes(ExportBuffer);
 };
 
 pub const Framebuffer = extern struct {
@@ -362,6 +401,8 @@ pub const Framebuffer = extern struct {
         colorspace: Colorspace,
         priv: u32,
     },
+
+    pub const init: Framebuffer = std.mem.zeroes(Framebuffer);
 };
 
 pub const FbufCaps = packed struct(u32) {
@@ -390,6 +431,8 @@ pub const FbufFlags = packed struct(u32) {
 pub const Clip = extern struct {
     c: Rect,
     next: ?*Clip,
+
+    pub const init: Clip = std.mem.zeroes(Clip);
 };
 
 pub const Window = extern struct {
@@ -400,6 +443,8 @@ pub const Window = extern struct {
     clipcount: u32,
     bitmap: ?*anyopaque,
     global_alpha: u8,
+
+    pub const init: Window = std.mem.zeroes(Window);
 };
 
 pub const CaptureParm = extern struct {
@@ -409,6 +454,8 @@ pub const CaptureParm = extern struct {
     extendedmode: u32,
     readbuffers: u32,
     reserved: [4]u32,
+
+    pub const init: CaptureParm = std.mem.zeroes(CaptureParm);
 };
 
 pub const OutputParm = extern struct {
@@ -418,6 +465,8 @@ pub const OutputParm = extern struct {
     extendedmode: u32,
     writebuffers: u32,
     reserved: [4]u32,
+
+    pub const init: OutputParm = std.mem.zeroes(OutputParm);
 };
 
 pub const ParmMode = packed struct(u32) {
@@ -436,11 +485,15 @@ pub const CropCap = extern struct {
     bounds: Rect,
     defrect: Rect,
     pixelaspect: Fract,
+
+    pub const init: CropCap = std.mem.zeroes(CropCap);
 };
 
 pub const Crop = extern struct {
     type: BufType,
     c: Rect,
+
+    pub const init: Crop = std.mem.zeroes(Crop);
 };
 
 pub const Selection = extern struct {
@@ -449,6 +502,8 @@ pub const Selection = extern struct {
     flags: SelFlags,
     r: Rect,
     reserved: [9]u32,
+
+    pub const init: Selection = std.mem.zeroes(Selection);
 };
 
 pub const StdId = packed struct(u64) {
@@ -509,6 +564,8 @@ pub const Standard = extern struct {
     frameperiod: Fract,
     framelines: u32,
     reserved: [4]u32,
+
+    pub const init: Standard = std.mem.zeroes(Standard);
 };
 
 pub const BtTimings = extern struct {
@@ -532,6 +589,8 @@ pub const BtTimings = extern struct {
     cea861_vic: u8,
     hdmi_vic: u8,
     reserved: [46]u8,
+
+    pub const init: BtTimings = std.mem.zeroes(BtTimings);
 
     pub fn blankingWidth(bt: *const BtTimings) u32 {
         return bt.hfrontporch + bt.hsync + bt.hbackporch;
@@ -600,6 +659,8 @@ pub const DvTimings = extern struct {
         bt: BtTimings,
         reserved: [32]u32,
     } align(1),
+
+    pub const init: DvTimings = std.mem.zeroes(DvTimings);
 };
 
 pub const EnumDvTimings = extern struct {
@@ -607,6 +668,8 @@ pub const EnumDvTimings = extern struct {
     pad: u32,
     reserved: [2]u32,
     timings: DvTimings,
+
+    pub const init: EnumDvTimings = std.mem.zeroes(EnumDvTimings);
 };
 
 pub const BtTimingsCap = extern struct {
@@ -619,6 +682,8 @@ pub const BtTimingsCap = extern struct {
     standards: DvBtStd align(1),
     capabilities: DvBtCaps align(1),
     reserved: [16]u32 align(1),
+
+    pub const init: BtTimingsCap = std.mem.zeroes(BtTimingsCap);
 };
 
 pub const DvBtCaps = packed struct(u32) {
@@ -637,6 +702,8 @@ pub const DvTimingsCap = extern struct {
         bt: BtTimingsCap,
         raw_data: [32]u32,
     },
+
+    pub const init: DvTimingsCap = std.mem.zeroes(DvTimingsCap);
 };
 
 pub const Input = extern struct {
@@ -649,6 +716,8 @@ pub const Input = extern struct {
     status: InputStatus,
     capabilities: InputCaps,
     reserved: [3]u32,
+
+    pub const init: Input = std.mem.zeroes(Input);
 };
 
 pub const InputType = enum(u32) {
@@ -698,6 +767,8 @@ pub const Output = extern struct {
     std: StdId,
     capabilities: OutputCaps,
     reserved: [3]u32,
+
+    pub const init: Output = std.mem.zeroes(Output);
 };
 
 pub const OutputType = enum(u32) {
@@ -718,6 +789,8 @@ pub const OutputCaps = packed struct(u32) {
 pub const Control = extern struct {
     id: Cid,
     value: i32,
+
+    pub const init: Control = std.mem.zeroes(Control);
 };
 
 pub const ExtControl = extern struct {
@@ -761,6 +834,8 @@ pub const ExtControl = extern struct {
         p_hdr10_mastering_display: ?*codec.Hdr10MasteringDisplay,
         ptr: ?*anyopaque,
     } align(1),
+
+    pub const init: ExtControl = std.mem.zeroes(ExtControl);
 };
 
 pub const ExtControls = extern struct {
@@ -773,6 +848,8 @@ pub const ExtControls = extern struct {
     request_fd: i32,
     reserved: [1]u32,
     controls: ?[*]ExtControl,
+
+    pub const init: ExtControls = std.mem.zeroes(ExtControls);
 };
 
 pub const ctrl_id_mask: u32 = 0x0fffffff;
@@ -810,6 +887,8 @@ pub const QueryCtrl = extern struct {
     default_value: i32,
     flags: CtrlFlags,
     reserved: [2]u32,
+
+    pub const init: QueryCtrl = std.mem.zeroes(QueryCtrl);
 };
 
 pub const QueryExtCtrl = extern struct {
@@ -826,6 +905,8 @@ pub const QueryExtCtrl = extern struct {
     nr_of_dims: u32,
     dims: [ctrl_max_dims]u32,
     reserved: [32]u32,
+
+    pub const init: QueryExtCtrl = std.mem.zeroes(QueryExtCtrl);
 };
 
 pub const QueryMenu = extern struct {
@@ -836,6 +917,8 @@ pub const QueryMenu = extern struct {
         value: i64,
     } align(1),
     reserved: u32 align(1),
+
+    pub const init: QueryMenu = std.mem.zeroes(QueryMenu);
 };
 
 pub const CtrlFlags = packed struct(u32) {
@@ -872,6 +955,8 @@ pub const Tuner = extern struct {
     signal: i32,
     afc: i32,
     reserved: [4]u32,
+
+    pub const init: Tuner = std.mem.zeroes(Tuner);
 };
 
 pub const Modulator = extern struct {
@@ -883,6 +968,8 @@ pub const Modulator = extern struct {
     txsubchans: TunerSub,
     type: TunerType,
     reserved: [3]u32,
+
+    pub const init: Modulator = std.mem.zeroes(Modulator);
 };
 
 pub const TunerCaps = packed struct(u32) {
@@ -927,6 +1014,8 @@ pub const Frequency = extern struct {
     type: TunerType,
     frequency: u32,
     reserved: [8]u32,
+
+    pub const init: Frequency = std.mem.zeroes(Frequency);
 };
 
 pub const BandModulation = packed struct(u32) {
@@ -946,6 +1035,8 @@ pub const FrequencyBand = extern struct {
     rangehigh: u32,
     modulation: BandModulation,
     reserved: [9]u32,
+
+    pub const init: FrequencyBand = std.mem.zeroes(FrequencyBand);
 };
 
 pub const HwFreqSeek = extern struct {
@@ -957,12 +1048,16 @@ pub const HwFreqSeek = extern struct {
     rangelow: u32,
     rangehigh: u32,
     reserved: [5]u32,
+
+    pub const init: HwFreqSeek = std.mem.zeroes(HwFreqSeek);
 };
 
 pub const RdsData = extern struct {
     lsb: u8,
     msb: u8,
     block: RdsBlock,
+
+    pub const init: RdsData = std.mem.zeroes(RdsData);
 };
 
 pub const RdsBlockId = enum(u3) {
@@ -988,6 +1083,8 @@ pub const Audio = extern struct {
     capability: AudioCaps,
     mode: AudioMode,
     reserved: [2]u32,
+
+    pub const init: Audio = std.mem.zeroes(Audio);
 };
 
 pub const AudioOut = extern struct {
@@ -996,6 +1093,8 @@ pub const AudioOut = extern struct {
     capability: AudioCaps,
     mode: AudioMode,
     reserved: [2]u32,
+
+    pub const init: AudioOut = std.mem.zeroes(AudioOut);
 };
 
 pub const AudioCaps = packed struct(u32) {
@@ -1027,6 +1126,8 @@ pub const EncIdxEntry = extern struct {
     length: u32,
     flags: EncIdxFlags,
     reserved: [2]u32,
+
+    pub const init: EncIdxEntry = std.mem.zeroes(EncIdxEntry);
 };
 
 pub const enc_idx_entries = 64;
@@ -1036,6 +1137,8 @@ pub const EncIdx = extern struct {
     entries_cap: u32,
     reserved: [4]u32,
     entry: [enc_idx_entries]EncIdxEntry,
+
+    pub const init: EncIdx = std.mem.zeroes(EncIdx);
 };
 
 pub const EncCmd = enum(u32) {
@@ -1059,6 +1162,8 @@ pub const EncoderCmd = extern struct {
             data: [8]u32,
         },
     },
+
+    pub const init: EncoderCmd = std.mem.zeroes(EncoderCmd);
 };
 
 pub const DecCmd = enum(u32) {
@@ -1101,6 +1206,8 @@ pub const DecoderCmd = extern struct {
             data: [16]u32,
         },
     },
+
+    pub const init: DecoderCmd = std.mem.zeroes(DecoderCmd);
 };
 
 pub const VbiFormat = extern struct {
@@ -1112,6 +1219,8 @@ pub const VbiFormat = extern struct {
     count: [2]u32,
     flags: VbiFlags,
     reserved: [2]u32,
+
+    pub const init: VbiFormat = std.mem.zeroes(VbiFormat);
 };
 
 pub const VbiFlags = packed struct(u32) {
@@ -1144,6 +1253,8 @@ pub const SlicedVbiFormat = extern struct {
     service_lines: [2][24]SlicedService,
     io_size: u32,
     reserved: [2]u32,
+
+    pub const init: SlicedVbiFormat = std.mem.zeroes(SlicedVbiFormat);
 };
 
 pub const SlicedVbiCap = extern struct {
@@ -1151,6 +1262,8 @@ pub const SlicedVbiCap = extern struct {
     service_lines: [2][24]SlicedService,
     type: BufType,
     reserved: [3]u32,
+
+    pub const init: SlicedVbiCap = std.mem.zeroes(SlicedVbiCap);
 };
 
 pub const SlicedVbiData = extern struct {
@@ -1159,6 +1272,8 @@ pub const SlicedVbiData = extern struct {
     line: u32,
     reserved: u32,
     data: [48]u8,
+
+    pub const init: SlicedVbiData = std.mem.zeroes(SlicedVbiData);
 };
 
 pub const MpegVbiIvtv = enum(u8) {
@@ -1172,15 +1287,21 @@ pub const MpegVbiIvtv = enum(u8) {
 pub const MpegVbiItv0Line = extern struct {
     id: MpegVbiIvtv,
     data: [42]u8,
+
+    pub const init: MpegVbiItv0Line = std.mem.zeroes(MpegVbiItv0Line);
 };
 
 pub const MpegVbiItv0 = extern struct {
     linemask: [2]u32 align(1),
     line: [35]MpegVbiItv0Line,
+
+    pub const init: MpegVbiItv0 = std.mem.zeroes(MpegVbiItv0);
 };
 
 pub const MpegVbiITV0 = extern struct {
     line: [36]MpegVbiItv0Line,
+
+    pub const init: MpegVbiITV0 = std.mem.zeroes(MpegVbiITV0);
 };
 
 pub const mpeg_vbi_ivtv_magic0 = "itv0";
@@ -1192,12 +1313,16 @@ pub const MpegVbiFmtIvtv = extern struct {
         itv0: MpegVbiItv0,
         ITV0: MpegVbiITV0,
     } align(1),
+
+    pub const init: MpegVbiFmtIvtv = std.mem.zeroes(MpegVbiFmtIvtv);
 };
 
 pub const PlanePixFormat = extern struct {
     sizeimage: u32 align(1),
     bytesperline: u32 align(1),
     reserved: [6]u16 align(1),
+
+    pub const init: PlanePixFormat = std.mem.zeroes(PlanePixFormat);
 };
 
 pub const PixFormatMplane = extern struct {
@@ -1216,12 +1341,16 @@ pub const PixFormatMplane = extern struct {
     quantization: u8,
     xfer_func: u8,
     reserved: [7]u8,
+
+    pub const init: PixFormatMplane = std.mem.zeroes(PixFormatMplane);
 };
 
 pub const SdrFormat = extern struct {
     pixelformat: PixelFormat align(1),
     buffersize: u32 align(1),
     reserved: [24]u8,
+
+    pub const init: SdrFormat = std.mem.zeroes(SdrFormat);
 };
 
 pub const MetaFormat = extern struct {
@@ -1230,6 +1359,8 @@ pub const MetaFormat = extern struct {
     width: u32 align(1),
     height: u32 align(1),
     bytesperline: u32 align(1),
+
+    pub const init: MetaFormat = std.mem.zeroes(MetaFormat);
 };
 
 pub const Format = extern struct {
@@ -1244,6 +1375,8 @@ pub const Format = extern struct {
         meta: MetaFormat,
         raw_data: [200]u8,
     },
+
+    pub const init: Format = std.mem.zeroes(Format);
 };
 
 pub const StreamParm = extern struct {
@@ -1253,6 +1386,8 @@ pub const StreamParm = extern struct {
         output: OutputParm,
         raw_data: [200]u8,
     },
+
+    pub const init: StreamParm = std.mem.zeroes(StreamParm);
 };
 
 pub const EventType = enum(u32) {
@@ -1269,6 +1404,8 @@ pub const EventType = enum(u32) {
 
 pub const EventVsync = extern struct {
     field: u8,
+
+    pub const init: EventVsync = std.mem.zeroes(EventVsync);
 };
 
 pub const EventCtrlChanges = packed struct(u32) {
@@ -1291,10 +1428,14 @@ pub const EventCtrl = extern struct {
     maximum: i32,
     step: i32,
     default_value: i32,
+
+    pub const init: EventCtrl = std.mem.zeroes(EventCtrl);
 };
 
 pub const EventFrameSync = extern struct {
     frame_sequence: u32,
+
+    pub const init: EventFrameSync = std.mem.zeroes(EventFrameSync);
 };
 
 pub const EventSrcChanges = packed struct(u32) {
@@ -1304,6 +1445,8 @@ pub const EventSrcChanges = packed struct(u32) {
 
 pub const EventSrcChange = extern struct {
     changes: EventSrcChanges,
+
+    pub const init: EventSrcChange = std.mem.zeroes(EventSrcChange);
 };
 
 pub const EventMotionDetFlags = packed struct(u32) {
@@ -1315,6 +1458,8 @@ pub const EventMotionDet = extern struct {
     flags: EventMotionDetFlags,
     frame_sequence: u32,
     region_mask: u32,
+
+    pub const init: EventMotionDet = std.mem.zeroes(EventMotionDet);
 };
 
 pub const Event = extern struct {
@@ -1332,6 +1477,8 @@ pub const Event = extern struct {
     timestamp: linux.timespec,
     id: u32,
     reserved: [8]u32,
+
+    pub const init: Event = std.mem.zeroes(Event);
 };
 
 pub const EventSubFlags = packed struct(u32) {
@@ -1345,6 +1492,8 @@ pub const EventSubscription = extern struct {
     id: u32,
     flags: EventSubFlags,
     reserved: [5]u32,
+
+    pub const init: EventSubscription = std.mem.zeroes(EventSubscription);
 };
 
 pub const ChipMatch = enum(u32) {
@@ -1364,6 +1513,8 @@ pub const DbgMatch = extern struct {
         addr: u32,
         name: [31:0]u8,
     } align(1),
+
+    pub const init: DbgMatch = std.mem.zeroes(DbgMatch);
 };
 
 pub const DbgRegister = extern struct {
@@ -1371,6 +1522,8 @@ pub const DbgRegister = extern struct {
     size: u32 align(1),
     reg: u64 align(1),
     val: u64 align(1),
+
+    pub const init: DbgRegister = std.mem.zeroes(DbgRegister);
 };
 
 pub const ChipFlags = packed struct(u32) {
@@ -1384,6 +1537,8 @@ pub const DbgChipInfo = extern struct {
     name: [31:0]u8,
     flags: ChipFlags align(1),
     reserved: [32]u32 align(1),
+
+    pub const init: DbgChipInfo = std.mem.zeroes(DbgChipInfo);
 };
 
 pub const CreateBufFlags = packed struct(u32) {
@@ -1400,6 +1555,8 @@ pub const CreateBuffers = extern struct {
     flags: CreateBufFlags,
     max_num_buffers: u32,
     reserved: [5]u32,
+
+    pub const init: CreateBuffers = std.mem.zeroes(CreateBuffers);
 };
 
 pub const RemoveBuffers = extern struct {
@@ -1407,6 +1564,8 @@ pub const RemoveBuffers = extern struct {
     count: u32,
     type: BufType,
     reserved: [13]u32,
+
+    pub const init: RemoveBuffers = std.mem.zeroes(RemoveBuffers);
 };
 
 pub const Ioctl = enum(u32) {
