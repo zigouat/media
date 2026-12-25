@@ -10,6 +10,8 @@ pub const DeviceInfo = extern struct {
     hw_revision: u32,
     driver_version: u32,
     reserved: [31]u32,
+
+    pub const init: DeviceInfo = std.mem.zeroes(DeviceInfo);
 };
 
 pub const Ioctl = enum(u32) {

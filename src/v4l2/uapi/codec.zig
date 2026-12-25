@@ -1,3 +1,4 @@
+const std = @import("std");
 const videodev2 = @import("videodev2.zig");
 
 pub const H264SpsConstraintSet = packed struct(u8) {
@@ -41,6 +42,8 @@ pub const H264Sps = extern struct {
     pic_height_in_map_units_minus1: u16,
     flags: H264SpsFlags,
 
+    pub const init: H264Sps = std.mem.zeroes(H264Sps);
+
     pub fn hasChromaFormat(sps: *const H264Sps) bool {
         return switch (sps.profile_idc) {
             44, 83, 86, 100, 110, 118, 122, 128, 134, 135, 138, 139, 244 => true,
@@ -73,11 +76,15 @@ pub const H264Pps = extern struct {
     chroma_qp_index_offset: i8,
     second_chroma_qp_index_offset: i8,
     flags: H264PpsFlags,
+
+    pub const init: H264Pps = std.mem.zeroes(H264Pps);
 };
 
 pub const H264ScalingMatrix = extern struct {
     scaling_list_4x4: [6][16]u8,
     scaling_list_8x8: [6][64]u8,
+
+    pub const init: H264ScalingMatrix = std.mem.zeroes(H264ScalingMatrix);
 };
 
 pub const H264WeightFactors = extern struct {
@@ -85,12 +92,16 @@ pub const H264WeightFactors = extern struct {
     luma_offset: [32]i16,
     chroma_weight: [32][2]i16,
     chroma_offset: [32][2]i16,
+
+    pub const init: H264WeightFactors = std.mem.zeroes(H264WeightFactors);
 };
 
 pub const H264PredWeights = extern struct {
     luma_log2_weight_denom: u16,
     chroma_log2_weight_denom: u16,
     weight_factors: [2]H264WeightFactors,
+
+    pub const init: H264PredWeights = std.mem.zeroes(H264PredWeights);
 
     pub fn required(pps: *const H264Pps, slice: *const H264SliceParams) bool {
         return (pps.flags.weighted_pred and (slice.slice_type == .p or slice.slice_type == .sp)) or
@@ -109,6 +120,8 @@ pub const H264FieldRef = packed struct(u8) {
 pub const H264Reference = extern struct {
     fields: H264FieldRef,
     index: u8,
+
+    pub const init: H264Reference = std.mem.zeroes(H264Reference);
 };
 
 pub const h264_num_dpb_entries = 16;
@@ -147,6 +160,8 @@ pub const H264SliceParams = extern struct {
     ref_pic_list0: [h264_ref_list_len]H264Reference,
     ref_pic_list1: [h264_ref_list_len]H264Reference,
     flags: H264SliceFlags,
+
+    pub const init: H264SliceParams = std.mem.zeroes(H264SliceParams);
 };
 
 pub const H264DpbEntryFlags = packed struct(u32) {
@@ -166,6 +181,8 @@ pub const H264DpbEntry = extern struct {
     top_field_order_cnt: i32,
     bottom_field_order_cnt: i32,
     flags: H264DpbEntryFlags,
+
+    pub const init: H264DpbEntry = std.mem.zeroes(H264DpbEntry);
 };
 
 pub const H264DecodeParamFlags = packed struct(u32) {
@@ -193,6 +210,8 @@ pub const H264DecodeParams = extern struct {
     slice_group_change_cycle: u32,
     reserved: u32,
     flags: H264DecodeParamFlags,
+
+    pub const init: H264DecodeParams = std.mem.zeroes(H264DecodeParams);
 };
 
 pub const fwht_version = 3;
@@ -232,6 +251,8 @@ pub const FwhtParams = extern struct {
     xfer_func: videodev2.XferFunc,
     ycbcr_enc: videodev2.YcbcrEncoding,
     quantization: videodev2.Quantization,
+
+    pub const init: FwhtParams = std.mem.zeroes(FwhtParams);
 };
 
 pub const Vp8SegmentFlags = packed struct(u32) {
@@ -248,6 +269,8 @@ pub const Vp8Segment = extern struct {
     segment_probs: [3]u8,
     padding: u8,
     flags: Vp8SegmentFlags,
+
+    pub const init: Vp8Segment = std.mem.zeroes(Vp8Segment);
 };
 
 pub const Vp8LoopFilterFlags = packed struct(u32) {
@@ -264,6 +287,8 @@ pub const Vp8LoopFilter = extern struct {
     level: u8,
     padding: u16,
     flags: Vp8LoopFilterFlags,
+
+    pub const init: Vp8LoopFilter = std.mem.zeroes(Vp8LoopFilter);
 };
 
 pub const Vp8Quantization = extern struct {
@@ -274,6 +299,8 @@ pub const Vp8Quantization = extern struct {
     uv_dc_delta: i8,
     uv_ac_delta: i8,
     padding: u16,
+
+    pub const init: Vp8Quantization = std.mem.zeroes(Vp8Quantization);
 };
 
 pub const vp8_coeff_prob_cnt = 11;
@@ -285,6 +312,8 @@ pub const Vp8Entropy = extern struct {
     uv_mode_probs: [3]u8,
     mv_probs: [2][vp8_mv_prob_cnt]u8,
     padding: [3]u8,
+
+    pub const init: Vp8Entropy = std.mem.zeroes(Vp8Entropy);
 };
 
 pub const Vp8EntropyCoderState = extern struct {
@@ -292,6 +321,8 @@ pub const Vp8EntropyCoderState = extern struct {
     value: u8,
     bit_count: u8,
     padding: u8,
+
+    pub const init: Vp8EntropyCoderState = std.mem.zeroes(Vp8EntropyCoderState);
 };
 
 pub const Vp8FrameFlags = packed struct(u64) {
@@ -327,6 +358,8 @@ pub const Vp8Frame = extern struct {
     golden_frame_ts: u64,
     alt_frame_ts: u64,
     flags: Vp8FrameFlags,
+
+    pub const init: Vp8Frame = std.mem.zeroes(Vp8Frame);
 };
 
 pub const Mpeg2SeqFlags = packed struct(u8) {
@@ -341,6 +374,8 @@ pub const Mpeg2Sequence = extern struct {
     profile_and_level_indication: u16,
     chroma_format: u8,
     flags: Mpeg2SeqFlags,
+
+    pub const init: Mpeg2Sequence = std.mem.zeroes(Mpeg2Sequence);
 };
 
 pub const Mpeg2PicCodingType = enum(u8) {
@@ -379,6 +414,8 @@ pub const Mpeg2Picture = extern struct {
     picture_structure: Mpeg2PicStructure,
     intra_dc_precision: u8,
     reserved: [5]u8,
+
+    pub const init: Mpeg2Picture = std.mem.zeroes(Mpeg2Picture);
 };
 
 pub const Mpeg2Quantisation = extern struct {
@@ -386,6 +423,8 @@ pub const Mpeg2Quantisation = extern struct {
     non_intra_quantiser_matrix: [64]u8,
     chroma_intra_quantiser_matrix: [64]u8,
     chroma_non_intra_quantiser_matrix: [64]u8,
+
+    pub const init: Mpeg2Quantisation = std.mem.zeroes(Mpeg2Quantisation);
 };
 
 pub const HevcSliceType = enum(u8) {
@@ -435,6 +474,8 @@ pub const HevcSps = extern struct {
     sps_max_sub_layers_minus1: u8,
     reserved: [6]u8,
     flags: HevcSpsFlags,
+
+    pub const init: HevcSps = std.mem.zeroes(HevcSps);
 };
 
 pub const HevcPpsFlags = packed struct(u64) {
@@ -480,6 +521,8 @@ pub const HevcPps = extern struct {
     log2_parallel_merge_level_minus2: u8,
     reserved: u8,
     flags: HevcPpsFlags,
+
+    pub const init: HevcPps = std.mem.zeroes(HevcPps);
 };
 
 pub const HevcDpbEntryFlags = packed struct(u8) {
@@ -512,6 +555,8 @@ pub const HevcDpbEntry = extern struct {
     field_pic: HevcSeiPicStruct,
     reserved: u16,
     pic_order_cnt_val: i32,
+
+    pub const init: HevcDpbEntry = std.mem.zeroes(HevcDpbEntry);
 };
 
 pub const HevcPredWeightTable = extern struct {
@@ -525,6 +570,8 @@ pub const HevcPredWeightTable = extern struct {
     chroma_offset_l1: [hevc_dpb_entries_num_max][2]i8,
     luma_log2_weight_denom: u8,
     delta_chroma_log2_weight_denom: i8,
+
+    pub const init: HevcPredWeightTable = std.mem.zeroes(HevcPredWeightTable);
 };
 
 pub const HevcSliceParamsFlags = packed struct(u64) {
@@ -572,6 +619,8 @@ pub const HevcSliceParams = extern struct {
     pred_weight_table: HevcPredWeightTable,
     reserved1: [2]u8,
     flags: HevcSliceParamsFlags,
+
+    pub const init: HevcSliceParams = std.mem.zeroes(HevcSliceParams);
 };
 
 pub const HevcDecodeParamFlags = packed struct(u64) {
@@ -596,6 +645,8 @@ pub const HevcDecodeParams = extern struct {
     reserved: [3]u8,
     dpb: [hevc_dpb_entries_num_max]HevcDpbEntry,
     flags: HevcDecodeParamFlags,
+
+    pub const init: HevcDecodeParams = std.mem.zeroes(HevcDecodeParams);
 };
 
 pub const HevcScalingMatrix = extern struct {
@@ -605,6 +656,8 @@ pub const HevcScalingMatrix = extern struct {
     scaling_list_32x32: [2][64]u8,
     scaling_list_dc_coef_16x16: [6]u8,
     scaling_list_dc_coef_32x32: [2]u8,
+
+    pub const init: HevcScalingMatrix = std.mem.zeroes(HevcScalingMatrix);
 };
 
 pub const HevcExtSpsStRpsFlags = packed struct(u16) {
@@ -623,6 +676,8 @@ pub const HevcExtSpsStRps = extern struct {
     delta_poc_s0_minus1: [16]u16,
     delta_poc_s1_minus1: [16]u16,
     flags: HevcExtSpsStRpsFlags,
+
+    pub const init: HevcExtSpsStRps = std.mem.zeroes(HevcExtSpsStRps);
 };
 
 pub const HevcExtSpsLtRpsFlags = packed struct(u16) {
@@ -633,6 +688,8 @@ pub const HevcExtSpsLtRpsFlags = packed struct(u16) {
 pub const HevcExtSpsLtRps = extern struct {
     lt_ref_pic_poc_lsb_sps: u16,
     flags: HevcExtSpsLtRpsFlags,
+
+    pub const init: HevcExtSpsLtRps = std.mem.zeroes(HevcExtSpsLtRps);
 };
 
 pub const Vp9LoopFilterFlags = packed struct(u8) {
@@ -648,6 +705,8 @@ pub const Vp9LoopFilter = extern struct {
     sharpness: u8,
     flags: Vp9LoopFilterFlags,
     reserved: [7]u8,
+
+    pub const init: Vp9LoopFilter = std.mem.zeroes(Vp9LoopFilter);
 };
 
 pub const Vp9Quantization = extern struct {
@@ -656,6 +715,8 @@ pub const Vp9Quantization = extern struct {
     delta_q_uv_dc: i8,
     delta_q_uv_ac: i8,
     reserved: [4]u8,
+
+    pub const init: Vp9Quantization = std.mem.zeroes(Vp9Quantization);
 };
 
 pub const Vp9SegmentationFlags = packed struct(u8) {
@@ -692,6 +753,8 @@ pub const Vp9Segmentation = extern struct {
     pred_probs: [3]u8,
     flags: Vp9SegmentationFlags,
     reserved: [5]u8,
+
+    pub const init: Vp9Segmentation = std.mem.zeroes(Vp9Segmentation);
 };
 
 pub const Vp9FrameFlags = packed struct(u32) {
@@ -764,6 +827,8 @@ pub const Vp9Frame = extern struct {
     tile_rows_log2: u8,
     reference_mode: Vp9ReferenceMode,
     reserved: [7]u8,
+
+    pub const init: Vp9Frame = std.mem.zeroes(Vp9Frame);
 };
 
 pub const vp9_num_frame_ctx = 4;
@@ -778,6 +843,8 @@ pub const Vp9MvProbs = extern struct {
     fr: [2][3]u8,
     class0_hp: [2]u8,
     hp: [2]u8,
+
+    pub const init: Vp9MvProbs = std.mem.zeroes(Vp9MvProbs);
 };
 
 pub const Vp9TxMode = enum(u8) {
@@ -806,6 +873,8 @@ pub const Vp9CompressedHdr = extern struct {
     uv_mode: [10][9]u8,
     partition: [16][3]u8,
     mv: Vp9MvProbs,
+
+    pub const init: Vp9CompressedHdr = std.mem.zeroes(Vp9CompressedHdr);
 };
 
 pub const av1_total_refs_per_frame = 8;
@@ -855,6 +924,8 @@ pub const Av1Sequence = extern struct {
     reserved: u8,
     max_frame_width_minus_1: u16,
     max_frame_height_minus_1: u16,
+
+    pub const init: Av1Sequence = std.mem.zeroes(Av1Sequence);
 };
 
 pub const Av1TileGroupEntry = extern struct {
@@ -862,6 +933,8 @@ pub const Av1TileGroupEntry = extern struct {
     tile_size: u32,
     tile_row: u32,
     tile_col: u32,
+
+    pub const init: Av1TileGroupEntry = std.mem.zeroes(Av1TileGroupEntry);
 };
 
 pub const Av1GlobalMotionFlags = packed struct(u8) {
@@ -877,6 +950,8 @@ pub const Av1GlobalMotion = extern struct {
     params: [av1_total_refs_per_frame][6]i32,
     invalid: u8,
     reserved: [3]u8,
+
+    pub const init: Av1GlobalMotion = std.mem.zeroes(Av1GlobalMotion);
 
     pub fn isInvalid(global_motion: *const Av1GlobalMotion, ref: Av1ReferenceFrame) bool {
         const shift: u3 = @intCast(@backingInt(ref));
@@ -898,6 +973,8 @@ pub const Av1LoopRestoration = extern struct {
     reserved: u8,
     frame_restoration_type: [av1_num_planes_max]Av1FrameRestorationType,
     loop_restoration_size: [av1_max_num_planes]u32,
+
+    pub const init: Av1LoopRestoration = std.mem.zeroes(Av1LoopRestoration);
 };
 
 pub const Av1Cdef = extern struct {
@@ -907,6 +984,8 @@ pub const Av1Cdef = extern struct {
     y_sec_strength: [av1_cdef_max]u8,
     uv_pri_strength: [av1_cdef_max]u8,
     uv_sec_strength: [av1_cdef_max]u8,
+
+    pub const init: Av1Cdef = std.mem.zeroes(Av1Cdef);
 };
 
 pub const Av1SegmentationFlags = packed struct(u8) {
@@ -925,6 +1004,8 @@ pub const Av1Segmentation = extern struct {
     last_active_seg_id: u8,
     feature_enabled: [av1_max_segments]u8,
     feature_data: [av1_max_segments][av1_seg_lvl_max]i16,
+
+    pub const init: Av1Segmentation = std.mem.zeroes(Av1Segmentation);
 
     pub fn featureEnabled(segmentation: *const Av1Segmentation, segment: u3, feature: Av1SegmentFeature) bool {
         const shift: u3 = @intCast(@backingInt(feature));
@@ -948,6 +1029,8 @@ pub const Av1LoopFilter = extern struct {
     ref_deltas: [av1_total_refs_per_frame]i8,
     mode_deltas: [2]i8,
     delta_lf_res: u8,
+
+    pub const init: Av1LoopFilter = std.mem.zeroes(Av1LoopFilter);
 };
 
 pub const Av1QuantizationFlags = packed struct(u8) {
@@ -969,6 +1052,8 @@ pub const Av1Quantization = extern struct {
     qm_u: u8,
     qm_v: u8,
     delta_q_res: u8,
+
+    pub const init: Av1Quantization = std.mem.zeroes(Av1Quantization);
 };
 
 pub const Av1TileInfoFlags = packed struct(u8) {
@@ -987,6 +1072,8 @@ pub const Av1TileInfo = extern struct {
     height_in_sbs_minus_1: [av1_max_tile_rows]u32,
     tile_size_bytes: u8,
     reserved: [3]u8,
+
+    pub const init: Av1TileInfo = std.mem.zeroes(Av1TileInfo);
 };
 
 pub const Av1FrameFlags = packed struct(u32) {
@@ -1041,6 +1128,8 @@ pub const Av1Frame = extern struct {
     reference_frame_ts: [av1_total_refs_per_frame]u64,
     ref_frame_idx: [av1_refs_per_frame]i8,
     refresh_frame_flags: u8,
+
+    pub const init: Av1Frame = std.mem.zeroes(Av1Frame);
 };
 
 pub const Av1FilmGrainFlags = packed struct(u8) {
@@ -1079,11 +1168,15 @@ pub const Av1FilmGrain = extern struct {
     cb_offset: u16,
     cr_offset: u16,
     reserved: [4]u8,
+
+    pub const init: Av1FilmGrain = std.mem.zeroes(Av1FilmGrain);
 };
 
 pub const Hdr10CllInfo = extern struct {
     max_content_light_level: u16,
     max_pic_average_light_level: u16,
+
+    pub const init: Hdr10CllInfo = std.mem.zeroes(Hdr10CllInfo);
 };
 
 pub const hdr10_mastering_primaries_x_low = 5;
@@ -1106,6 +1199,8 @@ pub const Hdr10MasteringDisplay = extern struct {
     white_point_y: u16,
     max_display_mastering_luminance: u32,
     min_display_mastering_luminance: u32,
+
+    pub const init: Hdr10MasteringDisplay = std.mem.zeroes(Hdr10MasteringDisplay);
 };
 
 pub const Av1WarpModel = enum(u32) {
