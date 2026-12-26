@@ -35,6 +35,7 @@ pub fn ioctl(fd: linux.fd_t, comptime request: Ioctl, arg: ArgPtr(request)) Ioct
             .INVAL => return error.InvalidArgument,
             .BUSY => return error.Busy,
             .AGAIN => return error.Again,
+            .PIPE => return error.Pipe,
             else => return error.IoctlFailed,
         }
     }
