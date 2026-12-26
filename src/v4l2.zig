@@ -15,8 +15,11 @@ pub const IoctlError = error{
     InvalidArgument,
     /// The ioctl was called on a device that is busy.
     Busy,
-    /// The ioctl was called on a device that is not ready to accept the request.
+    /// The ioctl was called on a device that is not ready to accept the request. (applicable to non-blocking ioctls)
+    ///
+    /// e.g. Dequeueing a capture buffer when none are available.
     Again,
+    Pipe,
     /// The ioctl failed for an unknown reason.
     IoctlFailed,
 };
