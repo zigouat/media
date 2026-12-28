@@ -11,15 +11,17 @@ height: u32,
 pixel_format: media.PixelFormat,
 pts: i64,
 strides: [max_planes]u32,
-offset: Offset,
+crop: Crop,
 storage: *Storage,
 
-/// An offset into the stored picture, in pixels.
-pub const Offset = struct {
-    x: u32,
-    y: u32,
+/// The number of pixels to discard from the top/left/bottom/right of the frame, in pixels.
+pub const Crop = struct {
+    top: u32,
+    left: u32,
+    bottom: u32,
+    right: u32,
 
-    pub const unset = Offset{ .x = 0, .y = 0 };
+    pub const unset = Crop{ .top = 0, .left = 0, .bottom = 0, .right = 0 };
 };
 
 pub const InitConfig = struct {
@@ -110,7 +112,7 @@ pub const unset = Frame{
     .pixel_format = .unknown,
     .pts = media.no_pts,
     .strides = @splat(0),
-    .offset = .unset,
+    .crop = .unset,
     .storage = undefined,
 };
 
@@ -148,7 +150,7 @@ pub fn initAligned(
         .pixel_format = config.pixel_format,
         .pts = media.no_pts,
         .strides = layout.strides,
-        .offset = .unset,
+        .crop = .unset,
         .storage = &heap.storage,
     };
 }
