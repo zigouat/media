@@ -186,7 +186,8 @@ fn parseSliceGroups(reader: *BitReader, num_slice_groups_minus1: u3) !SliceGroup
             const pic_size_in_map_units_minus1 = try reader.takeExpGolomb(u32);
             const id_bits = std.math.log2_int_ceil(usize, num_slice_groups);
             const pic_size_in_map_units: u64 = @as(u64, pic_size_in_map_units_minus1) + 1;
-            for (0..pic_size_in_map_units) |_| {
+            var i: u64 = 0;
+            while (i < pic_size_in_map_units) : (i += 1) {
                 _ = try reader.takeBits(u3, id_bits);
             }
             return .{ .explicit = .{ .pic_size_in_map_units_minus1 = pic_size_in_map_units_minus1 } };
