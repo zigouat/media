@@ -103,7 +103,6 @@ pub const HostData = struct {
 pub const V4L2Data = struct {
     planes: [max_planes][]const u8,
     buffer_index: u32,
-    fd: ?std.os.linux.fd_t,
 };
 
 pub const unset = Frame{
