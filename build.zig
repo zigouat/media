@@ -63,6 +63,7 @@ pub fn build(b: *std.Build) !void {
                     .target = target,
                     .optimize = .ReleaseFast,
                     .imports = &.{
+                        .{ .name = "media", .module = mod },
                         .{ .name = "zbench", .module = zbench_mod },
                     },
                 }),
