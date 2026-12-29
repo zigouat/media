@@ -53,6 +53,7 @@ pub fn build(b: *std.Build) !void {
             .target = target,
             .optimize = .ReleaseFast,
         });
+        bench_media_mod.addOptions("build_options", options);
 
         const bench_step = b.step("bench", "Run all benchmarks");
 

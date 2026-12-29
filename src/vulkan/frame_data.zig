@@ -1,6 +1,6 @@
 //! A video image owned by a codec's image pool, with a timeline semaphore that orders its GPU uses.
 //!
-//! Every user of a frame, the codec included, follows this contract:
+//! Every user of a frame follows this contract:
 //! - wait on `semaphoreWaitInfo` with the stages of your first access to the image;
 //! - start the barrier before that access from the same stages, with no source access, and
 //!   `layout` as the old layout;
