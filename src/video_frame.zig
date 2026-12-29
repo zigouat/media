@@ -1,8 +1,11 @@
 const std = @import("std");
 const media = @import("media.zig");
-const math = std.math;
+const build_options = @import("build_options");
+
+pub const VulkanData = if (build_options.vulkan) @import("vulkan/frame_data.zig") else void;
 
 const Frame = @This();
+const math = std.math;
 
 pub const max_planes = 8;
 
@@ -12,7 +15,7 @@ pixel_format: media.PixelFormat,
 pts: i64,
 strides: [max_planes]u32,
 crop: Crop,
-storage: *Storage,
+buffer: *Buffer,
 
 /// The number of pixels to discard from the top/left/bottom/right of the frame, in pixels.
 pub const Crop = struct {
@@ -30,44 +33,45 @@ pub const InitConfig = struct {
     height: u32,
 };
 
-pub const StorageType = enum { none, host, v4l2 };
+pub const BufferType = enum { none, host, v4l2, vulkan };
 
 /// Reference-counted frame data, shared by every copy of a frame.
 ///
-/// The producer of the frame owns the memory of the storage itself: it may be heap allocated, or a slot in a
+/// The producer of the frame owns the memory of the buffer itself: it may be heap allocated, or a slot in a
 /// fixed array reused from frame to frame.
-pub const Storage = struct {
+pub const Buffer = struct {
     ref_count: std.atomic.Value(u32),
     data: Data,
 
     ctx: ?*anyopaque,
     /// Called once the last reference is dropped, on the thread that dropped it.
     ///
-    /// Takes back both `data` and the storage itself, which the caller no longer accesses.
-    release: *const fn (ctx: ?*anyopaque, storage: *Storage) void,
+    /// Takes back both `data` and the buffer itself, which the caller no longer accesses.
+    release: *const fn (ctx: ?*anyopaque, buffer: *Buffer) void,
 
-    pub const unset = Storage{
+    pub const unset = Buffer{
         .ref_count = .init(0),
         .data = .none,
         .ctx = null,
         .release = undefined,
     };
 
-    /// Drops one reference, and releases the storage if it was the last one.
-    pub fn unref(storage: *Storage) void {
-        if (storage.ref_count.fetchSub(1, .acq_rel) == 1) storage.release(storage.ctx, storage);
+    /// Drops one reference, and releases the buffer if it was the last one.
+    pub fn unref(buffer: *Buffer) void {
+        if (buffer.ref_count.fetchSub(1, .acq_rel) == 1) buffer.release(buffer.ctx, buffer);
     }
 
     /// Adds one reference. The caller must already hold one.
-    pub fn retain(storage: *Storage) void {
-        _ = storage.ref_count.fetchAdd(1, .monotonic);
+    pub fn retain(buffer: *Buffer) void {
+        _ = buffer.ref_count.fetchAdd(1, .monotonic);
     }
 };
 
-pub const Data = union(StorageType) {
+pub const Data = union(BufferType) {
     none,
     host: HostData,
     v4l2: V4L2Data,
+    vulkan: VulkanData,
 };
 
 pub const HostData = struct {
@@ -112,13 +116,13 @@ pub const unset = Frame{
     .pts = media.no_pts,
     .strides = @splat(0),
     .crop = .unset,
-    .storage = undefined,
+    .buffer = undefined,
 };
 
 /// Creates a frame with uninitialized host data, holding one reference.
 ///
 /// Rows and planes are tightly packed, without padding.
-/// The data and its storage are both allocated with `allocator`, and freed with the last reference.
+/// The data and its buffer are both allocated with `allocator`, and freed with the last reference.
 pub fn init(allocator: std.mem.Allocator, config: InitConfig) !Frame {
     return initAligned(allocator, config, .@"1");
 }
@@ -128,18 +132,18 @@ pub fn initAligned(
     config: InitConfig,
     comptime alignment: std.mem.Alignment,
 ) !Frame {
-    const heap = try allocator.create(HeapStorage);
+    const heap = try allocator.create(HeapBuffer);
     errdefer allocator.destroy(heap);
 
     const layout = try calcFrameSize(config.pixel_format, config.width, config.height, alignment);
     const host: HostData = try .init(allocator, layout.sizes, alignment);
 
     heap.* = .{
-        .storage = .{
+        .buffer = .{
             .ref_count = .init(1),
             .data = .{ .host = host },
             .ctx = null,
-            .release = HeapStorage.release,
+            .release = HeapBuffer.release,
         },
         .allocator = allocator,
     };
@@ -150,31 +154,31 @@ pub fn initAligned(
         .pts = media.no_pts,
         .strides = layout.strides,
         .crop = .unset,
-        .storage = &heap.storage,
+        .buffer = &heap.buffer,
     };
 }
 
 /// Drops the reference held by this frame, which must not be used afterwards.
 pub fn unref(frame: *Frame) void {
-    frame.storage.unref();
+    frame.buffer.unref();
     frame.* = undefined;
 }
 
 /// Add a reference to the frame and return a copy.
 pub fn retain(frame: *const Frame) Frame {
-    frame.storage.retain();
+    frame.buffer.retain();
     return frame.*;
 }
 
 /// Returns the planes of the stored picture, empty for unused planes.
 ///
-/// The planes are not cropped: `offset` is left for the caller to apply.
-/// Returns null if the storage is neither `host` nor `v4l2`.
+/// The planes are not cropped: `crop` is left for the caller to apply.
+/// Returns null if the buffer is neither `host` nor `v4l2`.
 pub fn planes(frame: *const Frame) ?[max_planes][]const u8 {
-    return switch (frame.storage.data) {
-        .none => null,
+    return switch (frame.buffer.data) {
         .host => |*host| host.planes,
         .v4l2 => |*v4l2| v4l2.planes,
+        else => null,
     };
 }
 
@@ -201,14 +205,19 @@ pub fn calcFrameSize(
     return .{ .strides = strides, .sizes = sizes };
 }
 
-const HeapStorage = struct {
-    storage: Storage,
+/// Returns the data of the frame's buffer, which must be of type `kind`.
+pub fn dataAs(frame: *const Frame, comptime kind: BufferType) *@FieldType(Data, @tagName(kind)) {
+    return &@field(frame.buffer.data, @tagName(kind));
+}
+
+const HeapBuffer = struct {
+    buffer: Buffer,
     allocator: std.mem.Allocator,
 
-    fn release(_: ?*anyopaque, storage: *Storage) void {
-        const heap: *HeapStorage = @fieldParentPtr("storage", storage);
+    fn release(_: ?*anyopaque, buffer: *Buffer) void {
+        const heap: *HeapBuffer = @fieldParentPtr("buffer", buffer);
         const allocator = heap.allocator;
-        storage.data.host.deinit(allocator);
+        buffer.data.host.deinit(allocator);
         allocator.destroy(heap);
     }
 };
@@ -234,6 +243,21 @@ fn planeGeometry(desc: media.PixelFormat.Descriptor, plane: u2, width: u32, heig
 
 const testing = std.testing;
 
+fn expectLayout(
+    strides: []const u32,
+    sizes: []const usize,
+    pix_fmt: media.PixelFormat,
+    width: u32,
+    height: u32,
+    alignment: std.mem.Alignment,
+) !void {
+    const layout = try calcFrameSize(pix_fmt, width, height, alignment);
+    try testing.expectEqualSlices(u32, strides, layout.strides[0..strides.len]);
+    try testing.expectEqualSlices(usize, sizes, layout.sizes[0..sizes.len]);
+    try testing.expect(std.mem.allEqual(u32, layout.strides[strides.len..], 0));
+    try testing.expect(std.mem.allEqual(usize, layout.sizes[sizes.len..], 0));
+}
+
 test "init: rows are tightly packed" {
     var frame = try Frame.init(testing.allocator, .{ .pixel_format = .nv12, .width = 5, .height = 3 });
     defer frame.unref();
@@ -251,7 +275,7 @@ test "initAligned: host data is laid out for the format and freed with the last 
         .height = 1081,
     }, .@"32");
 
-    frame.storage.retain();
+    frame.buffer.retain();
     var copy = frame;
     frame.unref();
     defer copy.unref();
@@ -298,14 +322,14 @@ test "retain: reference a frame" {
         .height = 3,
     });
     defer frame.unref();
-    @memcpy(frame.storage.data.host.planes[0], &y_data);
+    @memcpy(frame.dataAs(.host).planes[0], &y_data);
 
     var copy = frame.retain();
     defer copy.unref();
-    try testing.expectEqualSlices(u8, &y_data, copy.storage.data.host.planes[0]);
+    try testing.expectEqualSlices(u8, &y_data, copy.dataAs(.host).planes[0]);
 
     var copy2 = copy.retain();
-    try testing.expectEqualSlices(u8, &y_data, copy2.storage.data.host.planes[0]);
+    try testing.expectEqualSlices(u8, &y_data, copy2.dataAs(.host).planes[0]);
     copy2.unref();
 }
 
@@ -344,20 +368,4 @@ test "calcFrameSize: strides that do not fit in a u32" {
 test "HostData.init: total size that does not fit in a usize" {
     const sizes: [max_planes]usize = .{ math.maxInt(usize), 1, 0, 0, 0, 0, 0, 0 };
     try testing.expectError(error.Overflow, HostData.init(testing.allocator, sizes, .@"1"));
-}
-
-// Planes past the end of `strides` and `sizes` are expected to be unused.
-fn expectLayout(
-    strides: []const u32,
-    sizes: []const usize,
-    pix_fmt: media.PixelFormat,
-    width: u32,
-    height: u32,
-    alignment: std.mem.Alignment,
-) !void {
-    const layout = try calcFrameSize(pix_fmt, width, height, alignment);
-    try testing.expectEqualSlices(u32, strides, layout.strides[0..strides.len]);
-    try testing.expectEqualSlices(usize, sizes, layout.sizes[0..sizes.len]);
-    try testing.expect(std.mem.allEqual(u32, layout.strides[strides.len..], 0));
-    try testing.expect(std.mem.allEqual(usize, layout.sizes[sizes.len..], 0));
 }

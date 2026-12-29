@@ -4,6 +4,16 @@
     .fingerprint = 0x6a2ca10c089dcfa9,
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
+        .vulkan = .{
+            .url = "git+https://github.com/Snektron/vulkan-zig?ref=zig-0.17-compat#5fdcec267c5fdfdb7d3618d5db0475372b17d3d1",
+            .hash = "vulkan-0.0.0-r7Ytx_uJAwBcp9ZoGQHwEQ0OWIfSErGulcgjKI8lZRPS",
+            .lazy = true,
+        },
+        .vulkan_headers = .{
+            .url = "https://github.com/KhronosGroup/Vulkan-Headers",
+            .hash = "N-V-__8AANQijAIBk0X9h300aGBfLjcmT7qddqrSulY18wfQ",
+            .lazy = true,
+        },
         .zbench = .{
             .url = "git+https://github.com/hendriknielaender/zBench.git?ref=v0.14.1#f12a2262bcd9d300207890555c577da5e29de453",
             .hash = "zbench-0.14.1-YTdc781OAQCR6wxqkgAwm9bG4TnFGzm8c9aE-ZPiTAU1",
