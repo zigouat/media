@@ -48,23 +48,11 @@ pub fn build(b: *std.Build) !void {
             .optimize = .ReleaseFast,
         });
         const zbench_mod = zbench_dep.module("zbench");
-        const bench_media_mod = b.createModule(.{
-            .root_source_file = b.path("src/media.zig"),
-            .target = target,
-            .optimize = .ReleaseFast,
-        });
-        bench_media_mod.addOptions("build_options", options);
 
         const bench_step = b.step("bench", "Run all benchmarks");
 
         const benches = .{
             .{ .name = "h264_sps", .src = "bench/h264_sps.zig" },
-            .{ .name = "h264_pps", .src = "bench/h264_pps.zig" },
-            .{ .name = "h264_slice", .src = "bench/h264_slice.zig" },
-            .{ .name = "exp_golomb", .src = "bench/exp_golomb.zig" },
-            .{ .name = "packet_alloc", .src = "bench/packet_alloc.zig" },
-            .{ .name = "broadcast_channel", .src = "bench/broadcast_channel.zig" },
-            .{ .name = "nal_iterator", .src = "bench/nal_iterator.zig" },
         };
 
         inline for (benches) |bench| {
@@ -75,7 +63,6 @@ pub fn build(b: *std.Build) !void {
                     .target = target,
                     .optimize = .ReleaseFast,
                     .imports = &.{
-                        .{ .name = "media", .module = bench_media_mod },
                         .{ .name = "zbench", .module = zbench_mod },
                     },
                 }),
@@ -87,29 +74,5 @@ pub fn build(b: *std.Build) !void {
             single_step.dependOn(&run.step);
             bench_step.dependOn(&run.step);
         }
-    }
-
-    {
-        const exe = b.addExecutable(.{
-            .name = "media",
-            .root_module = b.createModule(.{
-                .root_source_file = b.path("src/main.zig"),
-                .target = target,
-                .optimize = optimize,
-                .imports = &.{
-                    .{ .name = "media", .module = mod },
-                },
-            }),
-        });
-
-        b.installArtifact(exe);
-
-        const run_step = b.step("run", "Run the app");
-
-        const run_cmd = b.addRunArtifact(exe);
-        run_step.dependOn(&run_cmd.step);
-
-        run_cmd.step.dependOn(b.getInstallStep());
-        run_cmd.addPassthruArgs();
     }
 }
