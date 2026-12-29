@@ -1,12 +1,14 @@
 pub const codecs = @import("codecs.zig");
 pub const io = @import("io.zig");
 pub const v4l2 = @import("v4l2.zig");
+pub const vk = if (build_options.vulkan) @import("vulkan") else void;
 pub const BufferPoolAllocator = @import("buffer_pool_allocator.zig").BufferPoolAllocator;
 pub const BroadcastChannel = @import("broadcast_channel.zig").BroadcastChannel;
 pub const VideoFrame = @import("video_frame.zig");
 
 const std = @import("std");
 const builtin = @import("builtin");
+const build_options = @import("build_options");
 const Allocator = std.mem.Allocator;
 
 /// A special value indicating that a packet's PTS is not set or unkonwm.

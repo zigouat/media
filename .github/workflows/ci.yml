@@ -20,7 +20,7 @@ jobs:
       - uses: mlugg/setup-zig@v2
         with:
           version: 0.17.1
-      - run: zig build test --summary all
+      - run: zig build -Dvulkan=true test --summary all
   lint:
     runs-on: ubuntu-latest
     steps:
