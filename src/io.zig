@@ -1,5 +1,6 @@
 const std = @import("std");
 
+const Io = std.Io;
 const Reader = std.Io.Reader;
 const assert = std.debug.assert;
 
@@ -279,6 +280,52 @@ pub const BitReader = struct {
         try std.testing.expectEqual(1, bit_reader.takeExpGolomb(u2));
         try std.testing.expectEqual(-2, bit_reader.takeExpGolomb(i2));
         try std.testing.expectEqual(-2, bit_reader.takeExpGolomb(i2));
+    }
+};
+
+pub const SeekableReader = struct {
+    reader: *Reader,
+    vtable: *const VTable,
+
+    pub const VTable = struct {
+        /// Seeks to the given position in the stream. The position is in bytes from the start of the stream.
+        seek: *const fn (self: *Reader, pos: u64) error{SeekFailed}!void,
+        /// Returns the current position in the stream, ignoring any buffered data.
+        pos: *const fn (self: *const Reader) u64,
+    };
+
+    pub fn seekTo(seek_reader: *SeekableReader, pos: u64) error{SeekFailed}!void {
+        try seek_reader.vtable.seek(seek_reader.reader, pos);
+    }
+
+    pub fn seekBy(seek_reader: *SeekableReader, offset: i64) error{SeekFailed}!void {
+        const pos = seek_reader.vtable.pos(seek_reader.reader);
+        const logical_pos = pos - seek_reader.reader.bufferedLen();
+        try seek_reader.vtable.seek(seek_reader.reader, @intCast(@as(i64, @intCast(logical_pos)) + offset));
+    }
+
+    pub fn getPos(seek_reader: *const SeekableReader) u64 {
+        return seek_reader.vtable.pos(seek_reader.reader);
+    }
+
+    pub fn fromFile(reader: *Io.File.Reader) SeekableReader {
+        return .{
+            .reader = &reader.interface,
+            .vtable = &.{
+                .seek = fileSeekTo,
+                .pos = filePos,
+            },
+        };
+    }
+
+    fn fileSeekTo(reader: *Io.Reader, pos: u64) error{SeekFailed}!void {
+        const file_reader: *Io.File.Reader = @alignCast(@fieldParentPtr("interface", reader));
+        file_reader.seekTo(pos) catch return error.SeekFailed;
+    }
+
+    fn filePos(reader: *const Io.Reader) u64 {
+        const file_reader: *const Io.File.Reader = @alignCast(@fieldParentPtr("interface", reader));
+        return file_reader.pos;
     }
 };
 
