@@ -299,7 +299,7 @@ pub const SeekableReader = struct {
     }
 
     pub fn seekBy(seek_reader: *SeekableReader, offset: i64) error{SeekFailed}!void {
-        const pos = @as(i64, @intCast(seek_reader.getPos())) + offset;
+        const pos = std.math.add(i64, @intCast(seek_reader.getPos()), offset) catch return error.SeekFailed;
         if (pos < 0) return error.SeekFailed;
         try seek_reader.vtable.seek(seek_reader.reader, @intCast(pos));
     }
@@ -374,7 +374,7 @@ pub const SeekableWriter = struct {
     }
 
     pub fn seekBy(seek_writer: *SeekableWriter, offset: i64) error{SeekFailed}!void {
-        const pos = @as(i64, @intCast(seek_writer.getPos())) + offset;
+        const pos = std.math.add(i64, @intCast(seek_writer.getPos()), offset) catch return error.SeekFailed;
         if (pos < 0) return error.SeekFailed;
         try seek_writer.vtable.seek(seek_writer.writer, @intCast(pos));
     }
