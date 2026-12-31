@@ -299,16 +299,17 @@ pub const SeekableReader = struct {
     }
 
     pub fn seekBy(seek_reader: *SeekableReader, offset: i64) error{SeekFailed}!void {
-        const pos = seek_reader.vtable.pos(seek_reader.reader);
-        const logical_pos = pos - seek_reader.reader.bufferedLen();
-        try seek_reader.vtable.seek(seek_reader.reader, @intCast(@as(i64, @intCast(logical_pos)) + offset));
+        const pos = std.math.add(i64, @intCast(seek_reader.getPos()), offset) catch return error.SeekFailed;
+        if (pos < 0) return error.SeekFailed;
+        try seek_reader.vtable.seek(seek_reader.reader, @intCast(pos));
     }
 
+    /// Returns the position of the next byte to read, whatever is already buffered.
     pub fn getPos(seek_reader: *const SeekableReader) u64 {
-        return seek_reader.vtable.pos(seek_reader.reader);
+        return seek_reader.vtable.pos(seek_reader.reader) - seek_reader.reader.bufferedLen();
     }
 
-    pub fn fromFile(reader: *Io.File.Reader) SeekableReader {
+    pub fn fromFileReader(reader: *Io.File.Reader) SeekableReader {
         return .{
             .reader = &reader.interface,
             .vtable = &.{
@@ -326,6 +327,121 @@ pub const SeekableReader = struct {
     fn filePos(reader: *const Io.Reader) u64 {
         const file_reader: *const Io.File.Reader = @alignCast(@fieldParentPtr("interface", reader));
         return file_reader.pos;
+    }
+
+    test "getPos: position of the next byte to read" {
+        const io = std.testing.io;
+        var tmp = std.testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(io, .{ .sub_path = "data", .data = "0123456789abcdefghij" });
+        const file = try tmp.dir.openFile(io, "data", .{});
+        defer file.close(io);
+
+        var buffer: [8]u8 = undefined;
+        var file_reader = file.reader(io, &buffer);
+        var seek_reader: SeekableReader = .fromFileReader(&file_reader);
+        try std.testing.expectEqual(0, seek_reader.getPos());
+
+        try std.testing.expectEqualStrings("012", try seek_reader.reader.take(3));
+        const pos = seek_reader.getPos();
+        try std.testing.expectEqual(3, pos);
+
+        _ = try seek_reader.reader.take(8);
+        try seek_reader.seekTo(pos);
+        try std.testing.expectEqual('3', try seek_reader.reader.takeByte());
+
+        try seek_reader.seekBy(6);
+        try std.testing.expectEqual(10, seek_reader.getPos());
+        try std.testing.expectEqual('a', try seek_reader.reader.takeByte());
+    }
+};
+
+pub const SeekableWriter = struct {
+    writer: *Io.Writer,
+    /// A reader, needed when the written data is read back.
+    reader: ?*Io.Reader = null,
+    vtable: *const VTable,
+
+    pub const VTable = struct {
+        /// Seeks to the given position in the stream. The position is in bytes from the start of the stream.
+        seek: *const fn (self: *Io.Writer, pos: u64) error{SeekFailed}!void,
+        /// Returns the current position in the stream, ignoring any buffered data.
+        pos: *const fn (self: *const Io.Writer) u64,
+    };
+
+    pub fn seekTo(seek_writer: *SeekableWriter, pos: u64) error{SeekFailed}!void {
+        try seek_writer.vtable.seek(seek_writer.writer, pos);
+    }
+
+    pub fn seekBy(seek_writer: *SeekableWriter, offset: i64) error{SeekFailed}!void {
+        const pos = std.math.add(i64, @intCast(seek_writer.getPos()), offset) catch return error.SeekFailed;
+        if (pos < 0) return error.SeekFailed;
+        try seek_writer.vtable.seek(seek_writer.writer, @intCast(pos));
+    }
+
+    /// Returns the position of the next byte to write, counting the bytes still buffered.
+    pub fn getPos(seek_writer: *const SeekableWriter) u64 {
+        return seek_writer.vtable.pos(seek_writer.writer) + seek_writer.writer.buffered().len;
+    }
+
+    pub fn flush(seek_writer: *SeekableWriter) Io.Writer.Error!void {
+        try seek_writer.writer.flush();
+    }
+
+    pub fn fromFileWriter(writer: *Io.File.Writer) SeekableWriter {
+        return .{
+            .writer = &writer.interface,
+            .vtable = &.{
+                .seek = fileSeekTo,
+                .pos = filePos,
+            },
+        };
+    }
+
+    pub fn fromFileWriterAndReader(writer: *Io.File.Writer, reader: *Io.File.Reader) SeekableWriter {
+        return .{
+            .writer = &writer.interface,
+            .reader = &reader.interface,
+            .vtable = &.{
+                .seek = fileSeekTo,
+                .pos = filePos,
+            },
+        };
+    }
+
+    fn fileSeekTo(writer: *Io.Writer, pos: u64) error{SeekFailed}!void {
+        const file_writer: *Io.File.Writer = @alignCast(@fieldParentPtr("interface", writer));
+        file_writer.seekTo(pos) catch return error.SeekFailed;
+    }
+
+    fn filePos(writer: *const Io.Writer) u64 {
+        const file_writer: *const Io.File.Writer = @alignCast(@fieldParentPtr("interface", writer));
+        return file_writer.pos;
+    }
+
+    test "getPos: position of the next byte to write" {
+        const io = std.testing.io;
+        var tmp = std.testing.tmpDir(.{});
+        defer tmp.cleanup();
+        const file = try tmp.dir.createFile(io, "data", .{});
+        defer file.close(io);
+
+        var buffer: [8]u8 = undefined;
+        var file_writer = file.writer(io, &buffer);
+        var seek_writer: SeekableWriter = .fromFileWriter(&file_writer);
+
+        try seek_writer.writer.writeAll("abc");
+        const pos = seek_writer.getPos();
+        try std.testing.expectEqual(3, pos);
+
+        try seek_writer.writer.writeAll("????0123456789");
+        try std.testing.expectEqual(17, seek_writer.getPos());
+        try seek_writer.seekTo(pos);
+        try seek_writer.writer.writeAll("size");
+        try seek_writer.flush();
+
+        var data: [32]u8 = undefined;
+        try std.testing.expectEqualStrings("abcsize0123456789", try tmp.dir.readFile(io, "data", &data));
     }
 };
 
