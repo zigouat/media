@@ -175,11 +175,11 @@ test "send/receive: single receiver observes data and metadata" {
     defer received.deinit(testing.allocator);
 
     try testing.expectEqualSlices(u8, "frame", received.data);
-    try testing.expectEqual(@as(i64, 42), received.pts);
-    try testing.expectEqual(@as(i64, 40), received.dts);
-    try testing.expectEqual(@as(?u64, 33), received.duration);
-    try testing.expectEqual(@as(u32, 7), received.stream_id);
-    try testing.expectEqual(@as(u32, 1), receiver.next);
+    try testing.expectEqual(42, received.pts);
+    try testing.expectEqual(40, received.dts);
+    try testing.expectEqual(33, received.duration);
+    try testing.expectEqual(7, received.stream_id);
+    try testing.expectEqual(1, receiver.next);
 }
 
 test "receive: clone retains a reference independent of the channel" {

@@ -408,8 +408,8 @@ pub const Packet = struct {
     pts: i64 = 0,
     /// Decoding Timestamp (DTS) indicates when the packet should be decoded.
     dts: i64 = 0,
-    /// Duration of the packet in time units (e.g., milliseconds). This is optional and may not be set for all packets.
-    duration: ?u64 = null,
+    /// Duration of the packet in time units (e.g., milliseconds), or 0 if unknown.
+    duration: u64 = 0,
     /// The stream identifier for this packet.
     stream_id: u32 = 0,
     /// Read-only view of the payload bytes, regardless of ownership.
@@ -504,9 +504,7 @@ pub const Packet = struct {
     pub fn scaleTimestamps(self: *Packet, src_time_base: Rational, dst_time_base: Rational) void {
         self.pts = scaleTimestamp(i64, self.pts, src_time_base, dst_time_base);
         self.dts = scaleTimestamp(i64, self.dts, src_time_base, dst_time_base);
-        if (self.duration) |dur| {
-            self.duration = scaleTimestamp(u64, dur, src_time_base, dst_time_base);
-        }
+        self.duration = scaleTimestamp(u64, self.duration, src_time_base, dst_time_base);
     }
 
     fn scaleTimestamp(T: type, ts: T, src_time_base: Rational, dst_time_base: Rational) T {
@@ -519,7 +517,7 @@ pub const Packet = struct {
         writer: *std.Io.Writer,
     ) std.Io.Writer.Error!void {
         try writer.print(
-            "PTS: {}, DTS: {}, Duration: {?}, Data Length: {}",
+            "PTS: {}, DTS: {}, Duration: {}, Data Length: {}",
             .{
                 self.pts,
                 self.dts,
@@ -619,7 +617,7 @@ test "Packet.fromSlice: non-owning packet" {
     const packet = Packet.fromSlice(data);
     try testing.expectEqual(@as(i64, 0), packet.pts);
     try testing.expectEqual(@as(i64, 0), packet.dts);
-    try testing.expectEqual(@as(?u64, null), packet.duration);
+    try testing.expectEqual(0, packet.duration);
     try testing.expect(!packet.ownsData());
     try testing.expectEqualSlices(u8, data, packet.data);
 }
@@ -713,20 +711,20 @@ test "Packet.scaleTimestamps: rescales a 90kHz PTS clock to milliseconds" {
 
     try testing.expectEqual(1000, packet.pts);
     try testing.expectEqual(980, packet.dts);
-    try testing.expectEqual(40, packet.duration.?);
+    try testing.expectEqual(40, packet.duration);
 }
 
-test "Packet.scaleTimestamps: zero pts/dts and null duration are left untouched" {
+test "Packet.scaleTimestamps: zero pts/dts and unknown duration are left untouched" {
     var packet = Packet.fromSlice("data");
     packet.pts = 0;
     packet.dts = 0;
-    packet.duration = null;
+    packet.duration = 0;
 
     packet.scaleTimestamps(.ofDen(48000), .ofDen(1000));
 
     try testing.expectEqual(0, packet.pts);
     try testing.expectEqual(0, packet.dts);
-    try testing.expectEqual(null, packet.duration);
+    try testing.expectEqual(0, packet.duration);
 }
 
 test "Packet.scaleTimestamps: round-trip between a 90kHz clock and milliseconds preserves values" {
@@ -743,7 +741,7 @@ test "Packet.scaleTimestamps: round-trip between a 90kHz clock and milliseconds 
 
     try testing.expectEqual(90000, packet.pts);
     try testing.expectEqual(88200, packet.dts);
-    try testing.expectEqual(3600, packet.duration.?);
+    try testing.expectEqual(3600, packet.duration);
 }
 
 test {
