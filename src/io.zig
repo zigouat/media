@@ -463,54 +463,12 @@ pub const SeekableWriter = struct {
         };
     }
 
-    pub const MemoryWriter = struct {
-        writer: Io.Writer.Allocating,
-        end: usize = 0,
-        err: ?anyerror = null,
-
-        pub fn init(allocator: std.mem.Allocator) MemoryWriter {
-            return .{ .writer = Io.Writer.Allocating.init(allocator) };
-        }
-
-        pub fn deinit(mem_writer: *MemoryWriter) void {
-            mem_writer.writer.deinit();
-        }
-
-        pub fn written(mem_writer: *MemoryWriter) []const u8 {
-            return mem_writer.writer.writer.buffer[0..@max(mem_writer.end, mem_writer.writer.writer.end)];
-        }
-
-        fn seekTo(writer: *Io.Writer, offset: u64) !void {
-            const off = std.math.cast(usize, offset) orelse return error.SeekFailed;
-            const alloc_writer: *Io.Writer.Allocating = @alignCast(@fieldParentPtr("writer", writer));
-            const mem_writer: *MemoryWriter = @alignCast(@fieldParentPtr("writer", alloc_writer));
-
-            const old_pos = writer.end;
-            mem_writer.end = @max(writer.end, mem_writer.end);
-
-            // ensureTotalCapacity discard data after writer.end, so we must update it to mem_writer.end first.
-            writer.end = mem_writer.end;
-            mem_writer.writer.ensureTotalCapacity(off) catch |err| {
-                writer.end = old_pos;
-                mem_writer.err = err;
-                return error.SeekFailed;
-            };
-
-            if (off > mem_writer.end) @memset(writer.buffer[writer.end..off], 0);
-            writer.end = off;
-        }
-
-        fn pos(_: *const Io.Writer) u64 {
-            return 0;
-        }
-    };
-
-    pub fn fromMemoryWriter(memory_writer: *MemoryWriter) SeekableWriter {
+    pub fn fromMemoryWriter(memory_writer: *SeekableMemoryWriter) SeekableWriter {
         return .{
             .writer = &memory_writer.writer.writer,
             .vtable = &.{
-                .seek = MemoryWriter.seekTo,
-                .pos = MemoryWriter.pos,
+                .seek = SeekableMemoryWriter.seekTo,
+                .pos = SeekableMemoryWriter.getPos,
             },
         };
     }
@@ -526,7 +484,7 @@ pub const SeekableWriter = struct {
     }
 
     test "SeekableWriter.getPos: position of the next byte to write" {
-        var memory_writer = MemoryWriter.init(std.testing.allocator);
+        var memory_writer = SeekableMemoryWriter.init(std.testing.allocator);
         var seek_writer: SeekableWriter = .fromMemoryWriter(&memory_writer);
         defer memory_writer.deinit();
 
@@ -542,10 +500,52 @@ pub const SeekableWriter = struct {
 
         try std.testing.expectEqualStrings("abcsize0123456789", memory_writer.written());
     }
+};
 
-    test "MemoryWriter: getPos and seekTo" {
+pub const SeekableMemoryWriter = struct {
+    writer: Io.Writer.Allocating,
+    end: usize = 0,
+    err: ?anyerror = null,
+
+    pub fn init(allocator: std.mem.Allocator) SeekableMemoryWriter {
+        return .{ .writer = Io.Writer.Allocating.init(allocator) };
+    }
+
+    pub fn deinit(mem_writer: *SeekableMemoryWriter) void {
+        mem_writer.writer.deinit();
+    }
+
+    pub fn written(mem_writer: *SeekableMemoryWriter) []const u8 {
+        return mem_writer.writer.writer.buffer[0..@max(mem_writer.end, mem_writer.writer.writer.end)];
+    }
+
+    fn seekTo(writer: *Io.Writer, offset: u64) !void {
+        const off = std.math.cast(usize, offset) orelse return error.SeekFailed;
+        const alloc_writer: *Io.Writer.Allocating = @alignCast(@fieldParentPtr("writer", writer));
+        const mem_writer: *SeekableMemoryWriter = @alignCast(@fieldParentPtr("writer", alloc_writer));
+
+        const old_pos = writer.end;
+        mem_writer.end = @max(writer.end, mem_writer.end);
+
+        // ensureTotalCapacity discard data after writer.end, so we must update it to mem_writer.end first.
+        writer.end = mem_writer.end;
+        mem_writer.writer.ensureTotalCapacity(off) catch |err| {
+            writer.end = old_pos;
+            mem_writer.err = err;
+            return error.SeekFailed;
+        };
+
+        if (off > mem_writer.end) @memset(writer.buffer[writer.end..off], 0);
+        writer.end = off;
+    }
+
+    fn getPos(_: *const Io.Writer) u64 {
+        return 0;
+    }
+
+    test "SeekableMemoryWriter: getPos and seekTo" {
         const allocator = std.testing.allocator;
-        var memory_writer = MemoryWriter.init(allocator);
+        var memory_writer = SeekableMemoryWriter.init(allocator);
         defer memory_writer.deinit();
 
         var seek_writer: SeekableWriter = .fromMemoryWriter(&memory_writer);
@@ -564,8 +564,8 @@ pub const SeekableWriter = struct {
         try std.testing.expectEqualStrings("abcsize0123456789", written_data);
     }
 
-    test "MemoryWriter: growing after seeking back keeps the data" {
-        var memory_writer: MemoryWriter = .init(std.testing.allocator);
+    test "SeekableMemoryWriter: growing after seeking back keeps the data" {
+        var memory_writer: SeekableMemoryWriter = .init(std.testing.allocator);
         defer memory_writer.deinit();
         var seek_writer: SeekableWriter = .fromMemoryWriter(&memory_writer);
 
@@ -581,11 +581,11 @@ pub const SeekableWriter = struct {
         try std.testing.expectEqualStrings("end", data[5000..]);
     }
 
-    test "MemoryWriter: seeking past the end fills the gap with zeros" {
+    test "SeekableMemoryWriter: seeking past the end fills the gap with zeros" {
         // Memory that is not already zeroed, as the testing allocator may return fresh pages.
         var memory: [1024]u8 = @splat(0xFF);
         var fixed: std.heap.FixedBufferAllocator = .init(&memory);
-        var memory_writer: MemoryWriter = .init(fixed.allocator());
+        var memory_writer: SeekableMemoryWriter = .init(fixed.allocator());
         defer memory_writer.deinit();
         var seek_writer: SeekableWriter = .fromMemoryWriter(&memory_writer);
 
@@ -600,10 +600,10 @@ pub const SeekableWriter = struct {
         try std.testing.expectEqualStrings("ab\x00\x00\x00\x00cd\x00\x00", memory_writer.written());
     }
 
-    test "MemoryWriter: a failed seek keeps the data and the position" {
+    test "SeekableMemoryWriter: a failed seek keeps the data and the position" {
         var memory: [256]u8 = undefined;
         var fixed: std.heap.FixedBufferAllocator = .init(&memory);
-        var memory_writer: MemoryWriter = .init(fixed.allocator());
+        var memory_writer: SeekableMemoryWriter = .init(fixed.allocator());
         defer memory_writer.deinit();
         var seek_writer: SeekableWriter = .fromMemoryWriter(&memory_writer);
 
