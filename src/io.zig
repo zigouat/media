@@ -309,12 +309,24 @@ pub const SeekableReader = struct {
         return seek_reader.vtable.pos(seek_reader.reader) - seek_reader.reader.bufferedLen();
     }
 
+    /// Builds a SeekableReader from a File.Reader.
     pub fn fromFileReader(reader: *Io.File.Reader) SeekableReader {
         return .{
             .reader = &reader.interface,
             .vtable = &.{
                 .seek = fileSeekTo,
                 .pos = filePos,
+            },
+        };
+    }
+
+    /// Builds a SeekableReader from a fixed-size reader.
+    pub fn fromFixedReader(reader: *Io.Reader) SeekableReader {
+        return .{
+            .reader = reader,
+            .vtable = &.{
+                .seek = fixedSeekTo,
+                .pos = fixedPos,
             },
         };
     }
@@ -327,6 +339,15 @@ pub const SeekableReader = struct {
     fn filePos(reader: *const Io.Reader) u64 {
         const file_reader: *const Io.File.Reader = @alignCast(@fieldParentPtr("interface", reader));
         return file_reader.pos;
+    }
+
+    fn fixedSeekTo(reader: *Io.Reader, pos: u64) error{SeekFailed}!void {
+        if (pos > reader.end) return error.SeekFailed;
+        reader.seek = @intCast(pos);
+    }
+
+    fn fixedPos(reader: *const Io.Reader) u64 {
+        return reader.end;
     }
 
     test "getPos: position of the next byte to read" {
@@ -353,6 +374,39 @@ pub const SeekableReader = struct {
         try seek_reader.seekBy(6);
         try std.testing.expectEqual(10, seek_reader.getPos());
         try std.testing.expectEqual('a', try seek_reader.reader.takeByte());
+    }
+
+    test "fromFixedReader: seek up to the end" {
+        var reader: Reader = .fixed("0123456789");
+        var seek_reader: SeekableReader = .fromFixedReader(&reader);
+        try std.testing.expectEqual(0, seek_reader.getPos());
+
+        try std.testing.expectEqualStrings("0123", try seek_reader.reader.take(4));
+        try std.testing.expectEqual(4, seek_reader.getPos());
+        try seek_reader.seekBy(-3);
+        try std.testing.expectEqual('1', try seek_reader.reader.takeByte());
+
+        try seek_reader.seekTo(10);
+        try std.testing.expectEqual(10, seek_reader.getPos());
+        try std.testing.expectError(error.EndOfStream, seek_reader.reader.takeByte());
+        try seek_reader.seekTo(seek_reader.getPos());
+
+        try seek_reader.seekTo(9);
+        try std.testing.expectEqual('9', try seek_reader.reader.takeByte());
+    }
+
+    test "fromFixedReader: a failed seek does not move the reader" {
+        var reader: Reader = .fixed("0123456789");
+        var seek_reader: SeekableReader = .fromFixedReader(&reader);
+        try seek_reader.seekTo(4);
+
+        try std.testing.expectError(error.SeekFailed, seek_reader.seekTo(11));
+        try std.testing.expectError(error.SeekFailed, seek_reader.seekTo(std.math.maxInt(u64)));
+        try std.testing.expectError(error.SeekFailed, seek_reader.seekBy(7));
+        try std.testing.expectError(error.SeekFailed, seek_reader.seekBy(-5));
+        try std.testing.expectError(error.SeekFailed, seek_reader.seekBy(std.math.minInt(i64)));
+        try std.testing.expectError(error.SeekFailed, seek_reader.seekBy(std.math.maxInt(i64)));
+        try std.testing.expectEqual('4', try seek_reader.reader.takeByte());
     }
 };
 
@@ -409,6 +463,16 @@ pub const SeekableWriter = struct {
         };
     }
 
+    pub fn fromMemoryWriter(memory_writer: *SeekableMemoryWriter) SeekableWriter {
+        return .{
+            .writer = &memory_writer.writer.writer,
+            .vtable = &.{
+                .seek = SeekableMemoryWriter.seekTo,
+                .pos = SeekableMemoryWriter.getPos,
+            },
+        };
+    }
+
     fn fileSeekTo(writer: *Io.Writer, pos: u64) error{SeekFailed}!void {
         const file_writer: *Io.File.Writer = @alignCast(@fieldParentPtr("interface", writer));
         file_writer.seekTo(pos) catch return error.SeekFailed;
@@ -419,16 +483,10 @@ pub const SeekableWriter = struct {
         return file_writer.pos;
     }
 
-    test "getPos: position of the next byte to write" {
-        const io = std.testing.io;
-        var tmp = std.testing.tmpDir(.{});
-        defer tmp.cleanup();
-        const file = try tmp.dir.createFile(io, "data", .{});
-        defer file.close(io);
-
-        var buffer: [8]u8 = undefined;
-        var file_writer = file.writer(io, &buffer);
-        var seek_writer: SeekableWriter = .fromFileWriter(&file_writer);
+    test "SeekableWriter.getPos: position of the next byte to write" {
+        var memory_writer = SeekableMemoryWriter.init(std.testing.allocator);
+        var seek_writer: SeekableWriter = .fromMemoryWriter(&memory_writer);
+        defer memory_writer.deinit();
 
         try seek_writer.writer.writeAll("abc");
         const pos = seek_writer.getPos();
@@ -440,8 +498,128 @@ pub const SeekableWriter = struct {
         try seek_writer.writer.writeAll("size");
         try seek_writer.flush();
 
-        var data: [32]u8 = undefined;
-        try std.testing.expectEqualStrings("abcsize0123456789", try tmp.dir.readFile(io, "data", &data));
+        try std.testing.expectEqualStrings("abcsize0123456789", memory_writer.written());
+    }
+};
+
+pub const SeekableMemoryWriter = struct {
+    writer: Io.Writer.Allocating,
+    end: usize = 0,
+    err: ?anyerror = null,
+
+    pub fn init(allocator: std.mem.Allocator) SeekableMemoryWriter {
+        return .{ .writer = Io.Writer.Allocating.init(allocator) };
+    }
+
+    pub fn deinit(mem_writer: *SeekableMemoryWriter) void {
+        mem_writer.writer.deinit();
+    }
+
+    pub fn written(mem_writer: *SeekableMemoryWriter) []const u8 {
+        return mem_writer.writer.writer.buffer[0..@max(mem_writer.end, mem_writer.writer.writer.end)];
+    }
+
+    fn seekTo(writer: *Io.Writer, offset: u64) !void {
+        const off = std.math.cast(usize, offset) orelse return error.SeekFailed;
+        const alloc_writer: *Io.Writer.Allocating = @alignCast(@fieldParentPtr("writer", writer));
+        const mem_writer: *SeekableMemoryWriter = @alignCast(@fieldParentPtr("writer", alloc_writer));
+
+        const old_pos = writer.end;
+        mem_writer.end = @max(writer.end, mem_writer.end);
+
+        // ensureTotalCapacity discard data after writer.end, so we must update it to mem_writer.end first.
+        writer.end = mem_writer.end;
+        mem_writer.writer.ensureTotalCapacity(off) catch |err| {
+            writer.end = old_pos;
+            mem_writer.err = err;
+            return error.SeekFailed;
+        };
+
+        if (off > mem_writer.end) @memset(writer.buffer[writer.end..off], 0);
+        writer.end = off;
+    }
+
+    fn getPos(_: *const Io.Writer) u64 {
+        return 0;
+    }
+
+    test "SeekableMemoryWriter: getPos and seekTo" {
+        const allocator = std.testing.allocator;
+        var memory_writer = SeekableMemoryWriter.init(allocator);
+        defer memory_writer.deinit();
+
+        var seek_writer: SeekableWriter = .fromMemoryWriter(&memory_writer);
+
+        try seek_writer.writer.writeAll("abc");
+        const pos = seek_writer.getPos();
+        try std.testing.expectEqual(3, pos);
+
+        try seek_writer.writer.writeAll("????0123456789");
+        try std.testing.expectEqual(17, seek_writer.getPos());
+        try seek_writer.seekTo(pos);
+        try seek_writer.writer.writeAll("size");
+        try seek_writer.flush();
+
+        const written_data = memory_writer.written();
+        try std.testing.expectEqualStrings("abcsize0123456789", written_data);
+    }
+
+    test "SeekableMemoryWriter: growing after seeking back keeps the data" {
+        var memory_writer: SeekableMemoryWriter = .init(std.testing.allocator);
+        defer memory_writer.deinit();
+        var seek_writer: SeekableWriter = .fromMemoryWriter(&memory_writer);
+
+        try seek_writer.writer.writeAll("0123456789");
+        try seek_writer.seekTo(3);
+        try seek_writer.seekTo(5000);
+        try seek_writer.writer.writeAll("end");
+
+        const data = memory_writer.written();
+        try std.testing.expectEqual(5003, data.len);
+        try std.testing.expectEqualStrings("0123456789", data[0..10]);
+        try std.testing.expect(std.mem.allEqual(u8, data[10..5000], 0));
+        try std.testing.expectEqualStrings("end", data[5000..]);
+    }
+
+    test "SeekableMemoryWriter: seeking past the end fills the gap with zeros" {
+        // Memory that is not already zeroed, as the testing allocator may return fresh pages.
+        var memory: [1024]u8 = @splat(0xFF);
+        var fixed: std.heap.FixedBufferAllocator = .init(&memory);
+        var memory_writer: SeekableMemoryWriter = .init(fixed.allocator());
+        defer memory_writer.deinit();
+        var seek_writer: SeekableWriter = .fromMemoryWriter(&memory_writer);
+
+        try seek_writer.writer.writeAll("ab");
+        try seek_writer.seekBy(4);
+        try seek_writer.writer.writeAll("cd");
+        try std.testing.expectEqualStrings("ab\x00\x00\x00\x00cd", memory_writer.written());
+
+        // Only the bytes past the end are cleared, not the ones skipped over.
+        try seek_writer.seekTo(0);
+        try seek_writer.seekTo(10);
+        try std.testing.expectEqualStrings("ab\x00\x00\x00\x00cd\x00\x00", memory_writer.written());
+    }
+
+    test "SeekableMemoryWriter: a failed seek keeps the data and the position" {
+        var memory: [256]u8 = undefined;
+        var fixed: std.heap.FixedBufferAllocator = .init(&memory);
+        var memory_writer: SeekableMemoryWriter = .init(fixed.allocator());
+        defer memory_writer.deinit();
+        var seek_writer: SeekableWriter = .fromMemoryWriter(&memory_writer);
+
+        try seek_writer.writer.writeAll("0123456789");
+        try seek_writer.seekTo(4);
+
+        try std.testing.expectError(error.SeekFailed, seek_writer.seekBy(-5));
+        try std.testing.expectError(error.SeekFailed, seek_writer.seekBy(std.math.maxInt(i64)));
+        try std.testing.expectEqual(null, memory_writer.err);
+
+        try std.testing.expectError(error.SeekFailed, seek_writer.seekTo(1000));
+        try std.testing.expectEqual(error.OutOfMemory, memory_writer.err.?);
+
+        try std.testing.expectEqual(4, seek_writer.getPos());
+        try seek_writer.writer.writeAll("x");
+        try std.testing.expectEqualStrings("0123x56789", memory_writer.written());
     }
 };
 
